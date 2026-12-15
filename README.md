@@ -1,14 +1,23 @@
 # Projekt-Kompass
 
-Ein Werkzeug, das dich vor dem Start eines Projekts durch die wichtigen Fragen führt: Problem, Zielgruppe, Ziel, Inhalte, Risiken. Am Ende stehen ein Projekt-Steckbrief mit Strategien, Vertiefungen wie Personas, Stakeholder-Analyse und SWOT, für Gestaltungsprojekte ein Design-Studio für Flyer und Website-Wireframes, und ein Präsentationsgenerator, der aus einem kurzen Briefing fertige PowerPoint-Folien in deinem Design macht.
+Aus einem Satz entwickelt der Projekt-Kompass mit dir ein Umsetzungskonzept. Du kannst direkt mit einer geführten Analyse beginnen oder zuerst verschiedene Ideen mit einem ersten Versuch entwickeln. Für Gestaltungsprojekte gibt es zusätzlich das Design-Studio. Der Präsentationsgenerator übernimmt die Projektakte.
 
-**Die App läuft komplett in deinem Browser.** Sie spricht direkt mit einem KI-Server auf deinem eigenen Rechner. Es gibt keinen Server dazwischen, und deine Projektdaten liegen nur in deinem Browser.
+**Die App läuft im Browser.** Projekte liegen in deinem Browser. Anfragen gehen direkt an den ausgewählten KI-Server. Bei einem Cloud-Modell werden auch die mitgegebenen Projektinformationen an den Anbieter übertragen.
 
 ## Nutzen
 
-1. Seite öffnen: `https://<dein-name>.github.io/<repo-name>/`
-2. Auf der Startseite unter **KI-Server** auswählen, was du nutzt, und Adresse und Port prüfen.
-3. Auf **Verbinden** klicken. Klappt es nicht, zeigt die App genau die Schritte, die für deinen Server fehlen.
+1. Öffne die Anwendung und klicke in der Kopfzeile auf **KI**.
+2. Wähle Ollama, MLX LM, LM Studio oder einen OpenAI-kompatiblen Server. Prüfe die Adresse, klicke auf **Verbinden** und wähle das Modell aus.
+3. **Übernehmen** aktiviert die Verbindung für die nächste Anfrage. Du kannst das in jedem Arbeitsbereich tun. Beende oder stoppe einen laufenden KI-Aufruf vorher. Auf der Startseite wechselt die Auswahlliste das Modell direkt.
+4. Wähle Begleitung, Kreativität und Analysetiefe. Ein kompakter Test mit fiktiven Daten läuft einmal pro lokalem Modell vor dem Interview. Auf anderen Servern ist der Test freiwillig. Über **KI** kannst du ihn für das aktive Modell wiederholen.
+
+## Vom Gespräch zur Umsetzung
+
+- Im Gespräch kannst du jeden Punkt überspringen, direkt bearbeiten oder bestätigen. Rechts unter **Projektwissen** siehst du die aktuelle Akte. Auf schmalen Bildschirmen führen Sprunglinks zu den Bereichen.
+- **Methoden** bietet 17 Vertiefungen. Die Empfehlungen verwenden Begriffe aus deinen Angaben. Du kannst sie merken oder ausblenden. Unter **Kostenrahmen** kannst du Budgetfragen zurückstellen, ausklammern und später wieder aktivieren.
+- Unter **Einträge** kannst du Beobachtungen, Ideen, Entscheidungen, Risiken und Quellen festhalten. Für kurze Textquellen bis 64 KB werden TXT, Markdown und CSV unterstützt. Aus längeren Texten wählt die App anhand gemeinsamer Begriffe einen Ausschnitt für den Modellkontext aus. Links werden nicht abgerufen. Prüfe Schlussfolgerungen anhand des Originals.
+- Mit **Diesen Weg wählen** speicherst du deine Strategieentscheidung. Unter **Umsetzung begleiten** kannst du später neue Erfahrungen ergänzen und mit **Strategie anpassen** ein überarbeitetes Konzept erstellen. Bis zu acht frühere Konzepte einschließlich ihrer Checklisten sind wieder aufrufbar. Die Projektakte bleibt beim Wechsel des Konzepts aktuell.
+- **Projekt speichern** aktualisiert die Kopie in der Projektliste. Unter **Projekte** kannst du zusätzlich eine Datei sichern. Die laufende Sitzung wird im Browser zwischengespeichert.
 
 Tipp: Mit Chrome, Edge oder Firefox klappt es am zuverlässigsten. Safari blockiert die Verbindung von einer Website zu `localhost`.
 
@@ -36,19 +45,23 @@ Environment="OLLAMA_ORIGINS=https://<dein-name>.github.io"
 
 Danach ein Modell laden, zum Beispiel `ollama pull qwen3:14b`.
 
+### Mit MLX LM
+
+Starte beispielsweise `mlx_lm.server --model mlx-community/Qwen3-14B-4bit` in deiner MLX-Umgebung. Wähle **KI → MLX LM** und prüfe die Adresse (Vorgabe `http://localhost:8080`). Wenn der Webserver denselben Port belegt, wähle für eine der Anwendungen einen anderen. Bei fehlender Modellliste kannst du den Modellnamen manuell eintragen. Das Dialogfenster installiert keine Modelle.
+
 ### Mit LM Studio
 
 Im Bereich **Developer** den Server starten und in den Server-Einstellungen **Enable CORS** einschalten. Ein Modell laden. Die Adresse ist meist `http://localhost:1234`.
 
 ### Mit einem anderen Server
 
-Alles, was die OpenAI-Schnittstelle spricht, funktioniert: llama.cpp, Jan, vLLM und andere. Der Server muss Anfragen von dieser Seite erlauben (CORS).
+Der Kompass unterstützt Server mit OpenAI-kompatiblem Chat-Streaming, etwa llama.cpp, Jan oder vLLM. Die Unterstützung strukturierter Antworten hängt vom Server und Modell ab. Der Server muss Anfragen von dieser Seite erlauben (CORS).
 
 Auch Cloud-Anbieter wie `https://api.openai.com/v1` oder `https://openrouter.ai/api/v1` lassen sich mit einem eigenen API-Schlüssel nutzen. Dann werden deine Projektdaten allerdings an diesen Anbieter geschickt; die App weist darauf hin.
 
 ### Zugangsschlüssel
 
-Verlangt dein Server einen Schlüssel, trägst du ihn auf der Startseite ein. Er wird nur im Speicher deines Browsers abgelegt, nie in Projekten oder Exporten mitgegeben und nie in diesem Repository gespeichert.
+Verlangt dein Server einen Schlüssel, trägst du ihn unter **KI → Zugangsschlüssel** ein. Der Kompass merkt ihn sich pro Serveradresse. Er wird nur im Speicher deines Browsers abgelegt, nie in Projekten oder Exporten mitgegeben und nie in diesem Repository gespeichert.
 
 ### Vorbelegter Link
 
@@ -58,11 +71,11 @@ Du kannst einen Link teilen, der den Server schon auswählt, zum Beispiel:
 https://<dein-name>.github.io/<repo-name>/#anbieter=lmstudio&server=http://localhost:1234
 ```
 
-Mögliche Werte für `anbieter`: `ollama`, `lmstudio`, `openai`. Einen Schlüssel nimmt der Link absichtlich nicht entgegen.
+Mögliche Werte für `anbieter`: `ollama`, `mlx`, `lmstudio`, `openai`. Einen Schlüssel nimmt der Link absichtlich nicht entgegen.
 
 ## Veröffentlichen auf GitHub Pages
 
-1. Neues Repository anlegen und den gesamten Inhalt dieses Ordners hochladen. Die App selbst ist `index.html`; der Präsentationsgenerator braucht zusätzlich die Ordner `praesentation/`, `prompts/`, `design-systems/`, `examples/` und `vendor/`, das Bild-Design im Design-Studio den Ordner `bildanalyse/`.
+1. Neues Repository anlegen und den gesamten Inhalt dieses Ordners hochladen. Die App braucht `index.html` und den Ordner `strategie/`; der Präsentationsgenerator braucht zusätzlich die Ordner `praesentation/`, `prompts/`, `design-systems/`, `examples/` und `vendor/`, das Bild-Design im Design-Studio den Ordner `bildanalyse/`.
 2. **Settings → Pages**: unter „Build and deployment“ als Quelle „Deploy from a branch“, Branch `main`, Ordner `/ (root)` wählen.
 3. Nach ein, zwei Minuten ist die Seite unter `https://<dein-name>.github.io/<repo-name>/` erreichbar.
 
@@ -82,7 +95,7 @@ Ein Doppelklick auf `index.html` funktioniert für die Projektanalyse ebenfalls.
 docker compose up
 ```
 
-startet die App unter `http://localhost:8080`. Der Ordner `design-systems/` ist eingebunden: Ein neues Designsystem dort ablegen und die Seite neu laden genügt. Den KI-Server stellst du wie gewohnt auf der Startseite ein, zum Beispiel Ollama auf deinem Rechner unter `http://localhost:11434`.
+startet die App unter `http://localhost:8080`. Der Ordner `design-systems/` ist eingebunden: Ein neues Designsystem dort ablegen und die Seite neu laden genügt. Den KI-Server stellst du oben unter **KI** ein, zum Beispiel Ollama auf deinem Rechner unter `http://localhost:11434`.
 
 Für einen Server in der Cloud reicht jeder Dienst, der statische Dateien oder dieses Docker-Image ausliefert. Die App hat kein Backend. Liegt die Seite unter HTTPS, muss auch der KI-Server unter HTTPS erreichbar sein (oder auf dem eigenen Rechner unter `localhost` laufen).
 
@@ -96,6 +109,14 @@ Für einen Server in der Cloud reicht jeder Dienst, der statische Dateien oder d
 4. **Folien** ansehen, Texte ändern, einzelne Folien neu schreiben lassen, Layout oder Designsystem wechseln und als PowerPoint speichern.
 
 Die KI liefert nur Inhalt und Struktur. Farben, Schriften, Layouts und Logos kommen aus dem Designsystem. Zwei Demo-Systeme sind dabei; **Beispiel ansehen, ohne KI** zeigt sie sofort.
+
+### Eigene PowerPoint-Vorlage
+
+Unter **Designsysteme** lässt sich eine `.pptx` oder `.potx` importieren. Übernommen werden Layouts und Beispielfolien mit Hintergründen, Formen, Bildern und Textstilen, dazu Tabellenflächen und der Tabellenstil (Kopfzeile, Streifen). Gleich danach ordnet die KI jedes Layout ein: wofür die Vorlage es gedacht hat (Kapitel, Hervorhebung, Kennzahlen …) und ob es für neue Präsentationen taugt. Das lässt sich unter „Layouts“ prüfen, ändern und erneut anstoßen. Beispieltexte der Vorlage dienen beim Schreiben als Vorbild für Länge und Ton.
+
+### Folien bearbeiten
+
+Rechts neben der Folie: **Wirkung** (wie die Aussage wirken soll, mit Symbol und Erklärung), **Layout** (Vorschau der Folie in jedem passenden Layout), **Inhalt**, **Sprechernotizen** und **Mit KI neu schreiben**. Karten können je Punkt ein Symbol tragen.
 
 ### Material, das hinein muss
 
@@ -146,3 +167,7 @@ Die Modelle wählst du im Bereich „Modelle“, alle Schwellwerte unter „Schw
 launchctl setenv OLLAMA_ORIGINS "https://<dein-name>.github.io"
 OLLAMA_ORIGINS="https://<dein-name>.github.io" ollama serve
 ```
+
+## Browser-Test für den Designstrategen
+
+Öffne `/tests/` über den lokalen Webserver für die Tests im Browser. Der optionale Ablauf-Test `node tests/strategie.browser.mjs` benötigt Google Chrome und `playwright-core` (z. B. `npm install --no-save --package-lock=false playwright-core`). Er führt die Browser-Suite aus und simuliert dann Ollama und MLX in einem isolierten Browserprofil. Er prüft unter anderem Modellwechsel im laufenden Projekt, Abbruch, Überarbeitung, Speicherung und Mobilansicht. Er bewertet keine echten Modellantworten.

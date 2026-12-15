@@ -76,9 +76,9 @@ const ladeFaehigkeiten = () => KI().ladeModellInfo().then(neu => { if (neu && an
 async function bildModell() { await KI().ladeModellInfo(); const m = vlmName(); if (!m) throw new Error(OHNE_BILDMODELL); return m; }
 const denktImmer = m => KI().denktImmer(m);
 const bildModelle = () => KI().bildModelle();
-/* Vision-Modell: die eigene Wahl, sonst wie überall in der App (qwen2.5vl, Modell der Startseite, schnellstes Bildmodell) */
+/* Vision-Modell: die eigene Wahl, sonst wie überall in der App (qwen2.5vl, globales Modell, schnellstes Bildmodell) */
 const vlmName = () => KI().bildModell(Z().vlm);
-const OHNE_BILDMODELL = 'Keines deiner Modelle versteht Bilder. Lade eines in Ollama, zum Beispiel mit „ollama pull qwen2.5vl:7b“, und klicke danach auf der Startseite auf „Verbinden“.';
+const OHNE_BILDMODELL = 'Keines deiner Modelle versteht Bilder. Lade eines in Ollama, zum Beispiel mit „ollama pull qwen2.5vl:7b“, und klicke danach oben auf „KI“ und „Verbinden“.';
 const designName = () => (Z().modell && modelle().includes(Z().modell) ? Z().modell : modelle().find(m => DESIGN_WUNSCH.test(m)) || (S.model && !denktImmer(S.model) ? S.model : modelle().find(m => !denktImmer(m)) || S.model));
 const texte = () => { const t = designState().texte || {}; return { headline: t.headline || '', subline: t.subline || '', cta: t.cta || '' }; };
 /* Textbreite mit der echten Schrift messen, damit Zeilen und Größen genau stimmen */
@@ -478,7 +478,7 @@ function panel() {
     <details><summary>Modelle</summary>
       <label class="ds-l">Vision-Modell (sieht das Bild)${wahl('vlm', vlmName(), bildModelle())}</label>
       <label class="ds-l">Design-Modell (führt zusammen)${wahl('modell', designName())}</label>
-      <p class="small muted">${bildModelle().length < modelle().length ? `Für das Sehen stehen nur die ${bildModelle().length} Modelle zur Wahl, die Bilder verstehen. ` : ''}Automatisch nimmt qwen2.5vl für das Sehen und Gemma 4 für das Design, wenn sie installiert sind, sonst das Modell von der Startseite. Modelle, die immer nachdenken (z. B. qwen3-vl), sind hier kaum brauchbar: Eine Analyse besteht aus vielen Aufrufen, und jeder dauert dann eine Minute oder länger.${A ? ' <button class="linkbtn" data-bd="analyse">Dieses Bild noch einmal analysieren</button>' : ''}</p>
+      <p class="small muted">${bildModelle().length < modelle().length ? `Für das Sehen stehen nur die ${bildModelle().length} Modelle zur Wahl, die Bilder verstehen. ` : ''}Automatisch nimmt qwen2.5vl für das Sehen und Gemma 4 für das Design, wenn sie installiert sind, sonst das oben ausgewählte Modell. Modelle, die immer nachdenken (z. B. qwen3-vl), sind hier kaum brauchbar: Eine Analyse besteht aus vielen Aufrufen, und jeder dauert dann eine Minute oder länger.${A ? ' <button class="linkbtn" data-bd="analyse">Dieses Bild noch einmal analysieren</button>' : ''}</p>
     </details>
     <details ${abweichend ? 'open' : ''}><summary>Schwellwerte ${abweichend ? '<span class="muted small">angepasst</span>' : ''}</summary>
       ${SCHWELLEN.map(([pfad, name, info, schritt]) => `<label class="bd-schwelle" title="${esc(info)}"><span>${name}<small>${esc(info)}</small></span><input class="input" type="number" min="0" step="${schritt}" data-bdcfg="${pfad}" value="${lies(cfg, pfad)}"></label>`).join('')}
@@ -923,6 +923,18 @@ window.render = function () {
 /* ---------- Start ---------- */
 document.head.appendChild(Object.assign(document.createElement('style'), { id: 'bild-css', textContent: CSS }));
 const app = document.getElementById('app');
+// Nur die Modelllisten aktualisieren, damit Texte und Scrollposition erhalten bleiben.
+window.addEventListener('kompass-modell', async () => {
+  if (!an()) return;
+  await KI().ladeModellInfo();
+  if (!an()) return;
+  for (const [feld,auto,namen] of [['vlm',vlmName(),bildModelle()],['modell',designName(),modelle()]]) {
+    const select=app.querySelector(`[data-bdf="${feld}"]`);
+    if (!select) continue;
+    select.replaceChildren(new Option(`Automatisch (${auto || 'kein Modell'})`,''),
+      ...namen.map(m=>new Option(m + (denktImmer(m)?' (denkt immer, sehr langsam)':''),m,false,Z()[feld]===m)));
+  }
+});
 app.addEventListener('click', klick);
 app.addEventListener('change', wechsel);
 app.addEventListener('input', eingabe);
