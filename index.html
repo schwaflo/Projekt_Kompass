@@ -1194,7 +1194,7 @@ const METHODEN = `METHODENBIBLIOTHEK (wähle passend zum Projekt aus, übersetze
 - Zielgruppe / Persona: Wer genau? Situation, Bedürfnisse, Einwände, wo erreicht man sie?
 - Beteiligte: Wer darf das Ergebnis freigeben? Zuständigkeiten nur bei Bedarf einzeln klären.
 - Ist-Analyse / Bestand: Was gibt es schon, was funktioniert, was nicht? (nur bei Überarbeitungen)
-- Wettbewerb / Umfeld: Wie machen es andere, wie hebt man sich ab?
+- Wettbewerb und Umfeld: Fachwissen selbst als Vorschlag einbringen. Nur nach den Prioritäten der Person fragen.
 - SWOT / Risiken: Stärken, Schwächen, Chancen, Risiken, Annahmen mit größtem Risiko
 - Scope: Was gehört dazu, was ausdrücklich nicht?
 - Botschaft & Tonalität: Kernaussage in einem Satz, gewünschte Wirkung, Handlungsaufforderung
@@ -1397,6 +1397,7 @@ const RF_STUFEN = ['json_schema', 'json_object', 'keins'];
 
 /* Was die einzelnen KI-Aufrufe tun, und wie lang ihre Antwort ungefähr wird (für die geschätzte Fortschrittsanzeige) */
 const KIND = {
+  beratung: { name:'Fachlichen Vorschlag entwickeln', expect:300 },
   hilfe: { name:'Frage einfach erklären', expect:150 },
   probe: { name:'Modell mit einem kurzen Beispiel prüfen', expect:80 },
   extrakt: { name:'Angaben aus der Antwort übernehmen', expect:300 },
@@ -1418,7 +1419,7 @@ const KIND = {
 };
 const now = () => performance.now();
 /* Obergrenze für die Antwortlänge (Tokens), damit Ollama in jedem Fall stoppt */
-const TOK = { hilfe:350, probe:220, extrakt:650, ideen:950, plan: 2500, turn: 1200, expand: 1000, result: 3600, design: 3200, praes_briefing: 1200, praes_system: 400, praes_outline: 3000, praes_folie: 1400, praes_bild: 400, praes_layout: 700, praes_richtlinien: 1800, praes_material: 1200, praes_material_bild: 500, praes_material_text: 1400 };
+const TOK = { beratung:650, hilfe:350, probe:220, extrakt:650, ideen:950, plan: 2500, turn: 1200, expand: 1000, result: 3600, design: 3200, praes_briefing: 1200, praes_system: 400, praes_outline: 3000, praes_folie: 1400, praes_bild: 400, praes_layout: 700, praes_richtlinien: 1800, praes_material: 1200, praes_material_bild: 500, praes_material_text: 1400 };
 const tokLimit = (kind, think) => (TOK[kind] || 3000) + (think === false ? 0 : 3000);
 /* JSON auch dann finden, wenn das Modell Text oder Codeblöcke drumherum schreibt */
 function parseJSONLoose(t) {
@@ -1744,6 +1745,7 @@ AUFGABE: Plane die Analyse für dieses Projekt.
 - Bestimme Projekttyp (z. B. Flyer, Website-Relaunch, App, Event, Kampagne …), die kategorie laut Vorlagen und einen kurzen Arbeitstitel.
 - Die Kategorie dient nur der Darstellung. Bei anderen Themen entwickle eigene Phasen. Verwende die Vorlagen als Beispiele. Was die Person ausdrücklich erwähnt (z. B. "informieren, wann welche Zeiten sind, wo es stattfindet"), MUSS als eigenes Feld oder in pflichtinhalte vorkommen.
 - Komplexität: quick = 6–8 Felder in 2–3 Phasen; standard = 10–15 Felder in 3–5 Phasen; deep = 16–24 Felder in 4–6 Phasen.${k === 'auto' ? ' Wähle die passende und begründe kurz.' : ' Halte dich an die gewählte Komplexität.'}
+- Frage ausschließlich nach Wissen und Entscheidungen der Person. Fachliche Vergleiche, Gestaltungsmuster und marktübliche Funktionen sind deine Aufgabe. Gib hierzu konkrete Vorschläge zur Auswahl. Keine Rechercheaufträge an die Person und keine Behauptungen über fremde Websites.
 - Wähle aus der Methodenbibliothek nur, was für DIESES Projekt relevant ist. Phasen in sinnvoller Reihenfolge (vom Warum zum Wie).
 - Pflicht: Felder mit den IDs "problem", "ziel" und "zielgruppe" müssen enthalten sein (kern: true). Weitere Kernfelder sparsam.
 - Jedes Feld: kurzes Label, Beschreibung = eine direkt verwendbare Frage in Alltagssprache zu genau einem Aspekt dieses Projekts. Keine Sammelfragen, keine Feldnamen im Fragetext, keine Fachbegriffe wie Stakeholder. Beispiele nur unter vorschlaege. Budget immer als separates optionales Feld. Frage nur nach entscheidungsrelevanten Lücken.
@@ -1772,6 +1774,7 @@ AUFGABE: Plane die Analyse für dieses Projekt.
     const q = res.erste_frage, f = q && findField(q.feld);
     S.aktuell = f && isOpen(f) && InterviewFragen.passt(S,q) ? { feld: f.id, frage: q.frage, vorschlaege: q.vorschlaege || [], nachfrage: false, verschoben: false } : nextFallback();
     S.screen = 'interview';
+    await fachfrageAbfangen();
     window.scrollTo({top:0});
   });
 }
@@ -1787,6 +1790,7 @@ function nextFallback() {
 function submitAnswer(answerText, annahme = false) {
   const antwort = (answerText ?? $('#answer').value).trim();
   if (ui.busy || !antwort || !S.aktuell) return;
+  if (!annahme && InterviewFragen.nachsehen.test(antwort)) return bittePruefen(true);
   if (!annahme && InterviewFragen.hilfe.test(antwort)) return erklaereFrage(true);
   if (!S.model || ui.conn==='fehlt') return modellDialog();
   const cur = S.aktuell;
@@ -1796,6 +1800,7 @@ function submitAnswer(answerText, annahme = false) {
     S.verlauf.push({feld:cur.feld, frage:cur.frage, antwort, zeit:Date.now()});
     delete S.entwuerfe?.[cur.feld];
     applyTurn(res,cur,antwort,annahme);
+    await fachfrageAbfangen();
   });
 }
 
@@ -2217,6 +2222,7 @@ function viewQuestion() {
       ${S.aktuell.nachfrage ? '<span class="tag follow">Nachfrage</span>' : ''}
       ${S.aktuell.verschoben ? '<span class="tag moved">vorgezogen</span>' : ''}
     </div>
+    ${S.aktuell.tipp ? `<div class="fachrat small" role="status"><b>Mein Vorschlag</b><p>${esc(S.aktuell.tipp)}</p><span class="muted">Ohne Live-Websuche. Für einen konkreten Vergleich kannst du unter „Einträge“ einen Quellenauszug ergänzen.</span>${S.aktuell.fachthema && !S.aktuell.individuell ? '<div><button class="linkbtn" data-act="beratung">Vorschlag auf mein Projekt zuschneiden</button></div>' : ''}</div>` : ''}
     <p class="question">${esc(S.aktuell.frage)}</p>
     <button class="linkbtn frageHilfe" data-act="erklaeren" aria-expanded="${!!S.aktuell.hilfe}">${S.aktuell.hilfe?'Erklärung ausblenden':'Frage erklären'}</button>
     ${S.aktuell.hilfe ? frageErklaerung(f,S.aktuell) : ''}
@@ -2277,11 +2283,12 @@ function viewFact(f) {
 }
 
 function viewInterview() {
+  InterviewFragen.vorbereiten(S);
   return `${viewRoute()}
   <nav class="mobilsprung" aria-label="Analysebereiche"><button class="linkbtn" data-sprung="projektwissen">Projektwissen ↓</button><button class="linkbtn" data-sprung="methoden">Methoden ↓</button><button class="linkbtn" data-sprung="notizen">Einträge ↓</button></nav>
   <section class="work">
     <div class="gespraech" id="gespraech" tabindex="-1">${errorBox()}${viewProposals()}
-      ${begleitung()}${gespraech()}${!ui.busy && !S.aktuell?.nachfrage?impulsAnzeige():''}${viewQuestion()}
+      ${begleitung()}${gespraech()}${!ui.busy && !S.aktuell?.nachfrage && !S.aktuell?.tipp?impulsAnzeige():''}${viewQuestion()}
       ${!ui.busy && S.ergebnis && S.aktuell?'<div class="actions"><button class="linkbtn" data-act="showresult">Zum bisherigen Konzept</button></div>':''}
       ${ui.busy ? '' : statLine()}</div>
     ${viewSide()}
@@ -4581,6 +4588,7 @@ function bind() {
     if (d.check) { S.check = S.check || {}; S.check[d.check] = !S.check[d.check]; save(); return render(); }
     if (d.reject) return rejectProposal(d.reject);
     switch (d.act) {
+      case 'beratung': return bittePruefen();
       case 'erklaeren': return erklaereFrage(false);
       case 'send': return submitAnswer();
       case 'unknown': return submitAnswer('Weiß ich nicht. Bitte triff eine begründete Annahme, die zu meinem Projekt passt.', true);

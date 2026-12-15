@@ -175,3 +175,56 @@ test('Interview: unbekannte Themen behalten die erste Einzelfrage', () => {
   const f = { id: 'transport', label: 'Transport', beschreibung: 'Wo steht der Anhänger, wer fährt ihn?' };
   gleich(fragen.ersatz(neu([f]), f).frage, 'Wo steht der Anhänger?');
 });
+
+test('Interview: fremde Seiten einordnen, Wünsche zu Vorbildern beim Nutzer belassen', () => {
+  const feld = { id: 'wettbewerb', label: 'Wettbewerb' };
+  for (const text of [
+    'Welche Funktionen haben ähnliche Friedhof-Websites?',
+    'Wie ist das Design bei anderen Websites?',
+    'Wie machen es andere?',
+    'Was bietet die Konkurrenz?'
+  ])
+    assert(fragen.fachfrage(feld, text), text);
+  for (const text of [
+    'Welche anderen Websites gefallen dir?',
+    'Wodurch wollt ihr euch von der Konkurrenz abheben?',
+    'Welche Funktionen braucht ihr?'
+  ])
+    assert(!fragen.fachfrage(feld, text), text);
+});
+test('Interview: Nachschauen und eigene Angaben auseinanderhalten', () => {
+  for (const t of [
+    'Kannst du nachschauen?',
+    'Könntest du das bitte recherchieren?',
+    'Schau bitte mal nach',
+    'Was würdest du empfehlen?'
+  ])
+    assert(fragen.nachsehen.test(t), t);
+  for (const t of ['Ich kann nachschauen.', 'Die Verwaltung wird das recherchieren.', 'Wir suchen eine Designerin.'])
+    assert(!fragen.nachsehen.test(t), t);
+});
+test('Interview: alte Recherchebitte aus der Projektakte nehmen und echte Antwort erhalten', () => {
+  const f = { id: 'wettbewerb', label: 'Wettbewerb', wert: 'Kannst du nachschauen?', status: 'bestaetigt' };
+  const s = neu([f]);
+  s.aktuell = {
+    feld: f.id,
+    teil: f.wert,
+    frage: 'Wie ist das Design bei anderen Websites?',
+    nachfrage: true,
+    vorschlaege: []
+  };
+  s.verlauf = [
+    { feld: 'ziel', antwort: 'Orientierung' },
+    { feld: f.id, antwort: f.wert }
+  ];
+  fragen.reparieren(s);
+  gleich(f.status, 'leer');
+  gleich(f.wert, '');
+  gleich(s.aktuell.teil, undefined);
+  gleich(
+    s.verlauf.map((v) => v.antwort),
+    ['Orientierung']
+  );
+  assert(s.aktuell.tipp.includes('Akzentfarbe') && s.aktuell.frage.includes('Eindruck'));
+  assert(!fragen.vorbereiten(s));
+});

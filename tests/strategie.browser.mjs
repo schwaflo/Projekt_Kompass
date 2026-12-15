@@ -26,6 +26,13 @@ function reply(req, oa) {
     frage: 'Wer findet den Empfang besonders schwer?',
     vorschlaege: ['Gäste ohne Ortskenntnis', 'Externe Lieferanten']
   };
+  if (props.entscheidung)
+    return {
+      empfehlung:
+        'Ich würde die Grabstellensuche und einen Lageplan direkt verbinden. So führt die Suche bis zum passenden Weg.',
+      entscheidung: 'Welche Aufgabe soll auf eurer Startseite Vorrang haben?',
+      optionen: ['Eine Grabstätte finden', 'Kontakt zur Verwaltung aufnehmen']
+    };
   if (props.ort) return { ort: 'Bremen', personen: oa ? '1' : '12', frage: 'Wann treffen wir uns?' };
   if (props.ideen)
     return {
@@ -349,6 +356,32 @@ try {
       'Die Friedhofsverwaltung liefert die Inhalte' + (mlx ? '' : '\nDie Leitung gibt die Texte frei.')
     );
     assert.equal(await page.evaluate(() => S.aktuell), null);
+    await page.evaluate(async () => {
+      const feld = 'wettbewerb',
+        frage = 'Welche Funktionen haben ähnliche Friedhof-Websites?';
+      S.phasen[0].felder.push({ id: feld, label: 'Wettbewerb', beschreibung: frage, status: 'leer', wert: '' });
+      S.aktuell = { feld, frage, vorschlaege: [] };
+      S.beschreibung = 'Neue Website für unseren Friedhof';
+      await fachfrageAbfangen();
+      render();
+    });
+    await page.waitForSelector('.fachrat');
+    assert((await page.innerText('.fachrat')).includes('Lageplan'));
+    assert.equal(await page.innerText('.question'), 'Welche Aufgabe soll auf eurer Startseite Vorrang haben?');
+    const vorherigeRunden = await page.evaluate(() => S.verlauf.length);
+    await page.fill('#answer', 'Kannst du nachschauen?');
+    await click('[data-act=send]');
+    await idle();
+    assert.equal(await page.evaluate(() => S.verlauf.length), vorherigeRunden);
+    assert.equal(await page.evaluate(() => findField('wettbewerb').wert), '');
+    assert.equal(await page.evaluate(() => S.aktuell.teil), undefined);
+    assert.equal(await page.inputValue('#answer'), '');
+    assert((await page.innerText('.fachrat')).includes('Ohne Live-Websuche'));
+    await snap('fachrat');
+    await click('[data-chip="0"]');
+    await click('[data-act=send]');
+    await idle();
+    assert.equal(await page.evaluate(() => findField('wettbewerb').wert), 'Eine Grabstätte finden');
     console.log(mlx ? 'MLX-Simulation bestanden' : 'Ollama-Simulation bestanden');
   }
   assert.equal(errors.length, 0);

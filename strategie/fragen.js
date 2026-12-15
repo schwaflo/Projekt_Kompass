@@ -2,6 +2,82 @@
 globalThis.InterviewFragen = (() => {
   const hilfe =
     /^(?:(?:nein|ähm|sorry|hä)[\s,.:!-]+)?(?:was (?:genau )?meinst du(?: (?:genau|damit|damit genau|mit der frage))?|was (?:heißt|bedeutet) das(?: genau)?|(?:ich )?verstehe? (?:ich )?(?:das |die frage )?nicht|ich verstehe (?:die frage|das) nicht|(?:kannst du )?(?:das |die frage )?(?:bitte )?(?:einfacher (?:sagen|formulieren)|anders formulieren|erklären)|wie ist das gemeint|frage unklar|hä)[\s?!.]*$/i;
+  // Bitten um Unterstützung sind keine Angaben über das Projekt.
+  const nachsehen =
+    /^(?:(?:ich )?(?:weiß ich nicht|weiß es nicht|keine ahnung|nein|ja|bitte)[,.\s]+)?(?:(?:kannst|könntest|würdest) du (?:das |da |dazu |für mich |mir |bitte |selbst |mal |kurz |im internet |online )*(?:nachschauen|nachsehen|nachgucken|recherchieren|rausfinden|herausfinden|prüfen|suchen|was vorschlagen|einen vorschlag machen)|(?:schau|sieh|guck) (?:das |bitte |mal |selbst |online )*nach|recherchier(?:e)?(?: das)?(?: bitte)?|was (?:würdest du (?:empfehlen|vorschlagen)|empfiehlst du|schlägst du vor))[\s?!.]*$/i;
+  const vergleich = /wettbewerb|konkurren|mitbewerber|benchmark|branchenvergleich|marktanalyse|vergleichsseiten/i;
+  const extern =
+    /(?:andere[nrs]?|ähnliche[nrs]?|vergleichbare[nrs]?|führende[nrs]?)\s+(?:[\p{L}-]+[\s-]+){0,3}(?:websites?|webseiten?|seiten|internetauftritte|portale?|anbieter|unternehmen|organisationen|projekte|firmen|produkte|apps?)\b|branchenüblich|best practices|marktstandard/iu;
+  const persoenlich =
+    /(?:gefällt|gefallen|magst|bevorzugst|wünschst|kennst du|kennst ihr|kennt ihr|inspirier|als vorbild|unterscheiden|abheben|dir wichtig|euch wichtig|für dich|für euch|eure? erfahrung|deine erfahrung|ihr schon|du schon|möchtest du|wollt ihr)/i;
+  function fachfrage(f, frage) {
+    if (!frage || persoenlich.test(frage)) return false;
+    return (
+      extern.test(frage) ||
+      vergleich.test(frage) ||
+      (vergleich.test(thema(f)) && /(?:andere|ähnlich|vergleichbar|üblich|standard|typisch|wie machen)/i.test(frage))
+    );
+  }
+
+  // Lokale Orientierung ist sofort verfügbar, auch beim Öffnen eines älteren Interviews.
+  function orientierung(s, frage) {
+    const web = /web(?:site|seite|design)|homepage|internetauftritt|relaunch/i.test(
+      [frage, s.beschreibung, s.typ].join(' ')
+    );
+    if (web && /gestaltung|design|aussehen|farb|optik|layout|gestaltet|visuell|typografie/i.test(frage)) {
+      return {
+        frage: 'Welchen Eindruck soll eure Website beim ersten Besuch vermitteln?',
+        tipp: 'Ich würde die wichtigste Aufgabe direkt auf der Startseite sichtbar machen. Mit klaren Überschriften, gut lesbarer Schrift und einer Akzentfarbe für die wichtigste Aktion lässt sich der Blick gezielt führen.',
+        vorschlaege: ['Ruhig und vertrauenswürdig', 'Persönlich und einladend', 'Sachlich und übersichtlich']
+      };
+    }
+    if (web) {
+      return {
+        frage: 'Was sollen Besucher auf eurer Website als Erstes erledigen können?',
+        tipp: 'Ich würde den häufigsten Besuchsgrund als direkten Einstieg anbieten und die wichtigsten Kontaktmöglichkeiten auch auf dem Handy leicht erreichbar machen.',
+        vorschlaege: [
+          'Eine Information finden',
+          'Die richtige Ansprechperson erreichen',
+          'Einen Vorgang online erledigen'
+        ]
+      };
+    }
+    return {
+      frage: 'Was soll für die Menschen, die du erreichen willst, einfacher werden?',
+      tipp: 'Ich würde die häufigste Schwierigkeit als Ausgangspunkt nehmen und zwei Lösungswege daran vergleichen, wie viel Aufwand sie den Betroffenen ersparen.',
+      vorschlaege: []
+    };
+  }
+  function vorbereiten(s) {
+    const q = s.aktuell;
+    if (!q || q.fachthema) return false;
+    const f = s.phasen.flatMap((p) => p.felder).find((x) => x.id === q.feld);
+    if (!f || !Strategie.erlaubt(s, f) || !fachfrage(f, q.frage)) return false;
+    q.fachthema = q.frage;
+    Object.assign(q, orientierung(s, q.frage), { nachfrage: false, hilfe: false });
+    delete q.erklaerung;
+    if (!f.wert && !f.gesperrt) {
+      f.beschreibung = q.frage;
+      if (vergleich.test(f.label)) f.label = 'Eigene Prioritäten';
+    }
+    return true;
+  }
+  function bitteBereinigen(s) {
+    for (const f of s.phasen.flatMap((p) => p.felder)) {
+      if (!f.gesperrt && nachsehen.test(f.wert?.trim() || '')) {
+        f.wert = '';
+        f.status = 'leer';
+      }
+    }
+    const q = s.aktuell;
+    if (q && nachsehen.test(q.teil?.trim() || '')) {
+      delete q.teil;
+      q.nachfrage = false;
+    }
+    s.verlauf = s.verlauf.filter((v) => !nachsehen.test(v.antwort?.trim() || ''));
+    vorbereiten(s);
+  }
+
   const floskel =
     /(?:eine konkrete situation beschreiben|was ist bei .+ für dein vorhaben entscheidend|was weißt du schon zu|kannst du (?:das|dies) (?:konkretisieren|genauer|näher)|kannst du (?:mir )?mehr (?:dazu|darüber) (?:sagen|erzählen)|was meinst du damit|was genau meinst du|was ist dir dabei wichtig)/i;
   const rollen = /stakeholder|beteiligte|zuständigkeit|verantwortliche|entscheidungsträger|freigabe/i;
@@ -13,6 +89,7 @@ globalThis.InterviewFragen = (() => {
   const istaussage = (a) =>
     !!a &&
     !hilfe.test(a.trim()) &&
+    !nachsehen.test(a.trim()) &&
     !/^(?:alle|egal|irgendwie|weiß ich nicht|keine ahnung|keine angabe|unklar|noch offen)[.!\s]*$/i.test(a.trim());
   function klar(t) {
     return (
@@ -137,6 +214,7 @@ globalThis.InterviewFragen = (() => {
     }
   }
   function reparieren(s) {
+    bitteBereinigen(s);
     const q = s.aktuell;
     if (!q || !floskel.test(q.frage)) return;
     const f = s.phasen.flatMap((p) => p.felder).find((x) => x.id === q.feld);
@@ -160,5 +238,17 @@ globalThis.InterviewFragen = (() => {
       return { text: b[1], beispiel: b[2] };
     return null;
   }
-  return { hilfe, klar, passt, ersatz, nachfrage, teilMerken, reparieren, erklaerung };
+  return {
+    hilfe,
+    nachsehen,
+    fachfrage,
+    vorbereiten,
+    klar,
+    passt,
+    ersatz,
+    nachfrage,
+    teilMerken,
+    reparieren,
+    erklaerung
+  };
 })();

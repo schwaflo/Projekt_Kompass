@@ -90,7 +90,7 @@ Aktuell (${cur.feld}): ${cur.frage}
 Antwort: ${antwort}`;
   const eintragen = `updates: Übernimm auch konkrete Teilantworten als wörtliche Ausschnitte in die passenden Felder. Bewahre Zahlen, Orte und Namen. Fixierte Felder nicht ändern.
 ${annahme ? 'Schlage für das aktuelle Feld eine begründete Annahme vor, keine erfundenen Fakten. antwort_vage=false.' : 'antwort_vage nur dann true, wenn eine bestimmte Angabe für die nächste Entscheidung fehlt. Wenn true, frage in naechste_frage mit derselben Feld-ID gezielt nur nach dieser Lücke. Eine genannte Zuständigkeit ist bereits eine konkrete Antwort.'}`;
-  const fragen = `Stelle unter naechste_frage genau eine kurze, konkrete Frage zum wichtigsten offenen Feld. Alltagssprache, nur ein Gedanke, keine Fachwörter oder Sammelfragen. Greife ein Detail aus der letzten Antwort auf. Frage niemals pauschal nach einer konkreten Situation zu einem Feldnamen. Beispiel: Wenn die Lieferung der Inhalte bereits geklärt ist und noch die Freigabe fehlt, frage „Wer gibt die Inhalte vor der Veröffentlichung frei?“ Wähle die vorhandene Feld-ID. Bereits Geklärtes auslassen. Bei vager Antwort höchstens einmal zum selben Punkt nachhaken. Gib 2–3 unterschiedliche kurze Antwortbeispiele. Gibt es nichts mehr zu klären, lasse feld und frage leer.
+  const fragen = `Stelle unter naechste_frage genau eine kurze, konkrete Frage zum wichtigsten offenen Feld. Frage nur nach Zielen, Beobachtungen, Rahmenbedingungen oder Entscheidungen der Person. Leite Designempfehlungen und Fachwissen selbst als Impuls ab. Verlange niemals, dass die Person fremde Websites oder Marktdaten für dich analysiert. Alltagssprache, nur ein Gedanke, keine Fachwörter oder Sammelfragen. Greife ein Detail aus der letzten Antwort auf. Frage niemals pauschal nach einer konkreten Situation zu einem Feldnamen. Beispiel: Wenn die Lieferung der Inhalte bereits geklärt ist und noch die Freigabe fehlt, frage „Wer gibt die Inhalte vor der Veröffentlichung frei?“ Wähle die vorhandene Feld-ID. Bereits Geklärtes auslassen. Bei vager Antwort höchstens einmal zum selben Punkt nachhaken. Gib 2–3 unterschiedliche kurze Antwortbeispiele. Gibt es nichts mehr zu klären, lasse feld und frage leer.
 Bei antwort_vage=true bleibe beim selben Feld und lasse den Impuls weg. Optional impuls mit art und text: ein präziser nächster Schritt, eine Idee oder ein Einwand, maximal zwei Sätze. Keine Floskeln. Bei fehlendem Mehrwert leer lassen.`;
   if (kurz) {
     const { updates, antwort_vage, naechste_frage, impuls } = TURN_SCHEMA.properties;
@@ -240,4 +240,73 @@ Schreibe in text, welche eine Angabe gebraucht wird und warum. Vermeide Fachbegr
   }
   save();
   render();
+}
+
+// Eine Fachfrage an den Kompass zurückgeben. Nur die spätere Auswahl der Person
+// darf in die Projektakte, weder Recherchebitte noch Modellvorschlag.
+async function fachvorschlag(q) {
+  const thema = q.fachthema || q.frage;
+  const schema = {
+    type: 'object',
+    properties: {
+      empfehlung: S_STR,
+      entscheidung: S_STR,
+      optionen: { type: 'array', minItems: 2, maxItems: 3, items: S_STR }
+    },
+    required: ['empfehlung', 'entscheidung', 'optionen']
+  };
+  const antwort = await strategieFrage(
+    `Projektstand: ${strategieAkte(true)}
+Deine Beratungsaufgabe: ${thema}
+Du hast keinen Internetzugang. Keine Behauptungen über andere Anbieter, aktuelle Zahlen oder angebliche Recherche. Gib in empfehlung eine fachliche Empfehlung für genau dieses Projekt mit einer kurzen Begründung aus Sicht der Zielgruppe. Bei Websites nenne zwei konkrete Gestaltungsmittel oder Funktionen und erkläre, welche Aufgabe sie erleichtern. Bei anderen Themen nenne passende Alternativen. Sind aktuelle Fakten nötig, sage genau, welche Quelle zur Prüfung fehlt. Maximal drei Sätze. Keine Quellen erfinden.
+Stelle in entscheidung eine einzige Frage, die nur die Person beantworten kann, etwa zu ihrem Ziel, ihren Prioritäten oder ihrer gewünschten Wirkung. Frage niemals nach Informationen über Dritte. Gib in optionen zwei oder drei unterschiedliche kurze mögliche Antworten auf diese Frage, die als persönliche Entscheidungen lesbar sind.`,
+    schema,
+    'beratung'
+  );
+  const f = findField(q.feld);
+  if (!f || S.aktuell !== q) return;
+  const erlaubt = (t) => t.trim() && (!Strategie.ohneBudget(S) || !Strategie.kosten.test(t));
+  if (
+    !erlaubt(antwort.empfehlung) ||
+    /https?:\/\/|(?:habe|habe ich|ich habe).{0,70}(?:recherchiert|nachgeschaut|gefunden|untersucht)|laut (?:einer |der )?studie|die meisten (?:web|anbieter)/i.test(
+      antwort.empfehlung
+    )
+  )
+    throw new Error(
+      'Diesen Vorschlag kann ich ohne Quellen nicht begründen. Du kannst einen eigenen Textauszug unter „Einträge“ ergänzen.'
+    );
+  if (
+    q.fachthema &&
+    InterviewFragen.passt(S, { frage: antwort.entscheidung }) &&
+    !InterviewFragen.fachfrage(f, antwort.entscheidung) &&
+    erlaubt(antwort.entscheidung)
+  ) {
+    const optionen = antwort.optionen.filter(erlaubt);
+    if (optionen.length >= 2) {
+      q.frage = antwort.entscheidung;
+      if (!f.gesperrt && !f.wert) f.beschreibung = q.frage;
+      q.vorschlaege = optionen;
+      q.hilfe = false;
+      delete q.erklaerung;
+    }
+  }
+  q.tipp = antwort.empfehlung;
+  q.individuell = true;
+}
+async function fachfrageAbfangen() {
+  if (!InterviewFragen.vorbereiten(S)) return;
+  // Eine bereits verarbeitete Interviewantwort auch bei Abbruch der Beratung behalten.
+  save();
+  try {
+    await fachvorschlag(S.aktuell);
+  } catch (e) {
+    ui.notice = 'Die individuelle Empfehlung ist ausgefallen. Du siehst eine allgemeine Orientierung.';
+  }
+}
+function bittePruefen(eingetippt = false) {
+  const q = S.aktuell;
+  if (!q || ui.busy) return;
+  if (eingetippt) delete S.entwuerfe?.[q.feld];
+  if (!S.model || ui.conn === 'fehlt') return modellDialog();
+  run('Der Kompass entwickelt einen Vorschlag …', () => fachvorschlag(q));
 }
