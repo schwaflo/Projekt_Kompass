@@ -14,7 +14,7 @@ globalThis.Strategie = (() => {
     ['Experimentell', 'Übertrage eine überraschende Idee aus einem anderen Bereich als kleinen Versuch.'],
     ['Radikal', 'Stelle eine grundlegende Lösungsannahme auf den Kopf und entwickle einen ungewöhnlichen, testbaren Gegenentwurf.']
   ];
-  const kosten = /budget|kosten|finanzier|ausgaben|preisspanne|investition|wirtschaftlichkeit|geldmittel|honorar|geldbetrag/i;
+  const kosten = /budget|(?<!\p{L})kosten(?!los)|projektkosten|personalkosten|geld zur verfügung|finanzier|ausgaben|preisspanne|investition|wirtschaftlichkeit|geldmittel|honorar|geldbetrag/iu;
   const geldFeld = f => kosten.test(f.id + ' ' + f.label);
   const clip = (s, n) => String(s || '').length > n ? s.slice(0, n - 1) + '…' : String(s || '');
   function init(s) {
@@ -35,6 +35,18 @@ ${ohneBudget(s) ? "Budget und Kosten sind ausgeklammert. Weder dazu fragen noch 
 ${art === "extrakt" ? "Übernimm ausschließlich die ausdrücklich genannten Angaben." : `Kreativität ${s.kreativgrad}/5 (${grad}) gilt nur für Ideen. ${idee}`}`;
   }
 
+  // Längere Quellen lokal nach übereinstimmenden Begriffen durchsuchen.
+  function auszug(text, suche, n) {
+    if (text.length <= n) return text;
+    const begriffe = new Set(norm(suche).split(' ').filter(x => x.length>4));
+    let start = 0, treffer = 0;
+    for (let i=0; i<text.length; i+=Math.floor(n/2)) {
+      const worte = new Set(norm(text.slice(i,i+n-2)).split(' '));
+      const score = [...worte].filter(w=>begriffe.has(w)).length;
+      if (score>treffer) { treffer=score; start=i; }
+    }
+    return (start?'…':'') + clip(text.slice(start),n-1);
+  }
   // Kompakte Ausschnitte. Aktuelles Feld, Kernpunkte und feste Entscheidungen haben Vorrang.
   function kontext(s, vertiefungen = {}, kurz = false) {
     const felder = s.phasen.flatMap(p => p.felder);
@@ -48,10 +60,16 @@ ${art === "extrakt" ? "Übernimm ausschließlich die ausdrücklich genannten Ang
     };
     const grenze = kurz ? 3400 : 6800;
     const neu = [...s.notizen].reverse();
+    const suche = [s.aktuell?.frage,s.beschreibung, ...felder.filter(f=>f.kern && erlaubt(s,f)).map(f=>f.wert)].join(' ');
     const wichtig = neu.filter(n => n.art === 'Entscheidung');
-    const rest = neu.filter(n => n.art !== 'Entscheidung');
-    for (const n of [...wichtig.slice(0, 5), ...rest.slice(0, 5)]) {
-      daten.notizen.push([n.art, clip(n.text, kurz ? 125 : 280)]);
+    const rest = neu.filter(n => n.art !== 'Entscheidung' && n.art !== 'Quelle');
+    const quellen = neu.filter(n => n.art === 'Quelle');
+    const reihenfolge = new Set([neu[0],wichtig[0],rest[0],quellen[0],...wichtig,...rest,...quellen]);
+    for (const n of reihenfolge) {
+      if (!n) continue;
+      const limit = kurz ? 135 : 295;
+      const inhalt = n.art === 'Quelle' ? auszug(n.text,suche,limit) : clip(n.text,limit);
+      daten.notizen.push([n.art,inhalt]);
       if (JSON.stringify(daten.notizen).length > grenze * .29) { daten.notizen.pop(); break; }
     }
     const aktiv = felder.filter(f => erlaubt(s, f)).sort((a,b) => rang(a)-rang(b));
@@ -66,6 +84,8 @@ ${art === "extrakt" ? "Übernimm ausschließlich die ausdrücklich genannten Ang
       daten.analysen[id] = clip(typeof wert === 'string' ? wert : JSON.stringify(wert), kurz ? 150 : 460);
       if (JSON.stringify(daten).length > grenze + (kurz ? 550 : 1500)) { delete daten.analysen[id]; break; }
     }
+    if (daten.notizen.length < neu.length || daten.felder.length < aktiv.length || Object.keys(vertiefungen).length > Object.keys(daten.analysen).length)
+      daten.auswahl = 'Auszug. Nicht enthaltene Angaben nicht als fehlend behandeln.';
     return daten;
   }
   const norm = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -124,5 +144,5 @@ ${art === "extrakt" ? "Übernimm ausschließlich die ausdrücklich genannten Ang
     s.ergebnis = neu;
     s.ergebnisZeit = Date.now();
   }
-  return { rollen, stufen, init, kosten, geldFeld, erlaubt, ohneBudget, auftrag, kontext, clip, frageOK, vorschlag, update, pruefe, fortschreiben };
+  return { rollen, stufen, init, auszug, kosten, geldFeld, erlaubt, ohneBudget, auftrag, kontext, clip, frageOK, vorschlag, update, pruefe, fortschreiben };
 })();

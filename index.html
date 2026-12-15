@@ -1142,6 +1142,7 @@ code.cmd{display:block;font-size:.76rem;background:var(--surface);border:1px sol
 .pmod-sum{font-weight:600}
 .pdoc mark.ph{background:#fff1c9;color:#7a5200;padding:0 .5mm}
 </style>
+<link rel="stylesheet" href="strategie/ansicht.css">
 </head>
 <body>
 <div class="wrap">
@@ -1164,6 +1165,7 @@ code.cmd{display:block;font-size:.76rem;background:var(--surface);border:1px sol
 <script src="strategie/kern.js"></script>
 <script src="strategie/methoden.js"></script>
 <script src="strategie/agent.js"></script>
+<script src="strategie/ansicht.js"></script>
 <script>
 /* ============================================================
    Projekt-Kompass – Prototyp
@@ -1324,7 +1326,10 @@ S.module = S.module || {};
 let ui = { busy: false, busyText: '', error: null, retry: null, editing: null, models: [], conn: 'unknown', live: null, calls: [], lastCall: null, inspector: false };
 
 function load() { try { const r = localStorage.getItem(STORE_KEY); return r ? JSON.parse(r) : null; } catch { return null; } }
-function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
+  catch { toast('Browser-Speicher voll oder gesperrt. Bitte unter „Projekte“ als Datei sichern.'); }
+}
 
 /* ---------- Helpers ---------- */
 const $ = sel => document.querySelector(sel);
@@ -1399,7 +1404,7 @@ const KIND = {
   plan:   { name: 'Ablauf für dein Projekt planen', expect: 2200 },
   turn:   { name: 'Antwort einsortieren, nächste Frage wählen', expect: 900 },
   expand: { name: 'Zusätzliche Fragen ergänzen', expect: 700 },
-  result: { name: 'Projekt-Steckbrief schreiben', expect: 3200 },
+  result: { name: 'Umsetzungskonzept schreiben', expect: 3200 },
   praes_briefing: { name: 'Briefing: Antwort einsortieren, nächste Frage wählen', expect: 800 },
   praes_system:   { name: 'Designsystem vorschlagen', expect: 200 },
   praes_outline:  { name: 'Gliederung der Präsentation erstellen', expect: 2200 },
@@ -1712,7 +1717,7 @@ function akte() {
   return JSON.stringify({
     projekt: { titel: S.titel, typ: S.typ, komplexitaet: S.komplexitaet, beschreibung: S.beschreibung },
     phasen: S.phasen.map(p => ({ phase: p.id, titel: p.titel, felder: p.felder.filter(f => Strategie.erlaubt(S,f)).map(f => ({ id: f.id, label: f.label, beschreibung: f.beschreibung, wert: f.wert, status: f.status, gesperrt: f.gesperrt, kern: f.kern })) })),
-    projektwissen: { notizen:S.notizen, budget:S.budget },
+    projektwissen: { notizen:Strategie.kontext(S).notizen, budget:S.budget },
     vertiefungen: typeof vertiefungenKontext === 'function' ? vertiefungenKontext() : {}
   });
 }
@@ -1723,7 +1728,14 @@ function startProject() {
   if (text.length < 10) { ui.error = 'Beschreibe dein Projekt in ein, zwei Sätzen, damit der Kompass loslegen kann.'; render(); return; }
   S.beschreibung = text;
   run('Kompass liest dein Projekt …', async () => {
-    if (isLocalHost(apiBase()) && S.model && !modellProfil()) await pruefeModell();
+    if (isLocalHost(apiBase()) && S.model && !modellProfil()) {
+      try { await pruefeModell(); }
+      catch (err) {
+        if (err.message.startsWith('Abgebrochen')) throw err;
+        ui.notice = 'Der Modelltest war nicht eindeutig. Die Analyse läuft mit getrennten Schritten.';
+        ui.kurzProfil = profilKey();
+      }
+    }
     const k = S.komplexitaet;
     const prompt = `PROJEKTBESCHREIBUNG DER PERSON:
 """${text}"""
@@ -1762,6 +1774,7 @@ AUFGABE: Plane die Analyse für dieses Projekt.
     const q = res.erste_frage, f = q && findField(q.feld);
     S.aktuell = f && isOpen(f) && Strategie.frageOK(S,q) ? { feld: f.id, frage: q.frage, vorschlaege: q.vorschlaege || [], nachfrage: false, verschoben: false } : nextFallback();
     S.screen = 'interview';
+    window.scrollTo({top:0});
   });
 }
 
@@ -1812,7 +1825,7 @@ function applyTurn(res, cur, antwort, annahme = false) {
     if (a.phase && S.abgelehnt.includes('phase_'+slug(a.phase))) return false;
     return !a.feld || !findField(a.feld)?.skipped;
   });
-  const newPhases = {};
+  const newPhases = Object.create(null);
   changes.filter(a => a.aktion === 'phase_hinzufuegen' && a.phase).forEach(a => {
     const id = slug(a.phase);
     if (S.phasen.some(p => p.id === id)) return;
@@ -1825,7 +1838,7 @@ function applyTurn(res, cur, antwort, annahme = false) {
         if (f && isOpen(f)) { override = f.id; addLog(`„${f.label}“ vorgezogen`, a.grund); }
         break;
       case 'feld_ueberspringen':
-        if (f && isOpen(f) && !f.kern && !f.gesperrt && !f.wert) { f.skipped = true; addLog(`„${f.label}“ übersprungen`, a.grund); }
+        if (f && f.id !== cur.feld && isOpen(f) && !f.kern && !f.gesperrt && !f.wert) { f.skipped = true; addLog(`„${f.label}“ übersprungen`, a.grund); }
         break;
       case 'pruefen':
         if (f && !f.gesperrt && f.wert && f.id !== cur.feld) { f.status = 'pruefen'; addLog(`„${f.label}“ zur Prüfung markiert`, a.grund); }
@@ -1912,23 +1925,23 @@ function saveEdit(id) {
   save(); render();
 }
 function confirmField(id) { const f = findField(id); if (!f) return; f.status = 'bestaetigt'; f.gesperrt = true; addLog(`„${f.label}“ bestätigt`); if (!S.aktuell) S.aktuell = nextFallback(); save(); render(); }
-function askNow(id) { const f = findField(id); if (!f || !Strategie.erlaubt(S,f)) return; if (f.gesperrt) return editField(id); S.aktuell = genericQuestion(f); if (f.wert) S.aktuell.frage = `${f.label}: Passt das so, oder möchtest du etwas ändern? („${f.wert}“)`; save(); render(); }
+function askNow(id) { const f = findField(id); if (!f || !Strategie.erlaubt(S,f)) return; if (f.gesperrt) { ui.seite='wissen'; return editField(id); } S.aktuell = genericQuestion(f); if (f.wert) S.aktuell.frage = `${f.label}: Passt das so, oder möchtest du etwas ändern? („${f.wert}“)`; save(); render(); }
 function skipCurrent() {
-  const f = S.aktuell && findField(S.aktuell.feld); if (!f || f.kern) return;
+  const f = S.aktuell && findField(S.aktuell.feld); if (!f) return;
   f.skipped = true; addLog(`„${f.label}“ übersprungen`, 'von dir'); S.aktuell = nextFallback(); save(); render();
 }
 function restoreField(id) { const f = findField(id); if (!f) return; f.skipped = false; addLog(`„${f.label}“ wieder aufgenommen`); if (!S.aktuell) S.aktuell = nextFallback(); save(); render(); }
 
 /* ---------- Schritt 3: Ergebnis ---------- */
 function buildResult() {
-  run('Kompass schreibt deinen Projekt-Steckbrief …', async () => {
+  run('Kompass schreibt dein Umsetzungskonzept …', async () => {
     const offen = openFields().map(f => f.label);
     const design = S.kategorie === 'gestaltung';
     const prompt = design ? `PROJEKTAKTE (JSON):
 ${strategieAkte()}
 ${offen.length ? '\nNoch offen (als Lücken behandeln, nicht erfinden): ' + offen.join(', ') : ''}
 
-AUFGABE: Erstelle einen Gestaltungs-Steckbrief, mit dem die Person sofort losgestalten kann. Nutze die "vertiefungen" der Akte (Personas, Inhaltsplan, Stakeholder …), falls vorhanden: Inhalte aus dem Inhaltsplan gehören in den Textentwurf, die Personas bestimmen Ton und Ansprache.
+AUFGABE: Erstelle einen Gestaltungs-Steckbrief, mit dem die Person sofort losgestalten kann. Nutze die "analysen" der Akte (Personas, Inhaltsplan, Stakeholder …), falls vorhanden: Inhalte aus dem Inhaltsplan gehören in den Textentwurf, die Personas bestimmen Ton und Ansprache.
 - titel, kurzbeschreibung (2–3 Sätze), ziel_in_einem_satz, zielgruppe_kurz, kernbotschaft, erfolg_messbar (konkret beobachtbar).
 - textentwurf: fertiger Text für das Medium. headline (kurz, stark), subline, abschnitte (alle Pflichtinhalte als kurze Blöcke, z. B. "Was ist das?", "Wann?", "Wo?", "Mitmachen"), handlungsaufforderung. Fakten nur aus der Akte, fehlende als [Platzhalter].
 - strategien: 2–3 klar unterschiedliche GESTALTERISCHE Richtungen (z. B. ruhig & klar, warm & einladend, plakativ & modern), passend zu Tonalität und Zielgruppe. Je Richtung: idee; aufbau = Elemente von oben nach unten (4–7 Punkte); farben = 3–4 Farben mit Name, Hex-Code und Rolle (Hintergrund, Text, Akzent …); typografie = konkrete Schriftempfehlung (frei verfügbare Schriften, z. B. Google Fonts); bildsprache; staerke; risiko.
@@ -1942,7 +1955,7 @@ Alles auf Deutsch.` : `PROJEKTAKTE (JSON):
 ${strategieAkte()}
 ${offen.length ? '\nNoch offen (als Lücken behandeln, nicht erfinden): ' + offen.join(', ') : ''}
 
-AUFGABE: Erstelle den Projekt-Steckbrief. Nutze die "vertiefungen" der Akte (Problemanalyse, Personas, Stakeholder, SWOT, Inhaltsplan), falls vorhanden, und lass sie sichtbar in Strategien, Schritte und Risiken einfließen.
+AUFGABE: Erstelle das Umsetzungskonzept. Nutze die "analysen" der Akte (Problemanalyse, Personas, Stakeholder, SWOT, Inhaltsplan), falls vorhanden, und lass sie sichtbar in Strategien, Schritte und Risiken einfließen.
 - titel, kurzbeschreibung (2–3 Sätze), ziel_in_einem_satz, zielgruppe_kurz, kernbotschaft, erfolg_messbar (woran man Erfolg erkennt).
 - strategien: 2–3 klar unterschiedliche, projektspezifische Strategien zum Entlanghangeln. Bei Designprojekten in "umsetzung" konkret zu Aufbau/Layout, Farbrichtung, Typografie/Bildsprache und Botschaft. Bei anderen Projekten konkrete Umsetzungsschritte. Je 3–6 Punkte, dazu Stärke und Risiko.
 - empfehlung: welche Strategie und warum (bezogen auf Ziel und Zielgruppe).
@@ -1957,6 +1970,7 @@ AUFGABE: Erstelle den Projekt-Steckbrief. Nutze die "vertiefungen" der Akte (Pro
     Strategie.fortschreiben(S,neu);
     ui.tab = null;
     S.screen = 'result';
+    window.scrollTo({top:0});
   });
 }
 
@@ -2023,6 +2037,10 @@ function resultMarkdown() {
     if (id === 'problem') L.push(`- **Kernproblem:** ${d.problem_statement}`, `- **${d.wie_koennen_wir}**`);
     L.push('');
   });
+  if (S.notizen.length) {
+    L.push('## Projektwissen','');
+    S.notizen.forEach(n => L.push(`- ${tagDatum(n.zeit)} · **${n.art}** · ${n.text}`));
+  }
   L.push('## Projektakte', ''); S.phasen.forEach(p => { L.push(`### ${p.titel}`); p.felder.filter(f => Strategie.erlaubt(S,f)).forEach(f => L.push(`- **${f.label}** (${STATUS_TEXT[f.status]}): ${f.wert || '–'}`)); L.push(''); });
   return L.join('\n');
 }
@@ -2037,6 +2055,7 @@ function renderConn() {
   const dot = $('#connDot'), t = $('#connText');
   dot.className = 'dot ' + (ui.conn === 'on' ? 'on' : ['off', 'auth', 'mixed'].includes(ui.conn) ? 'off' : '');
   t.textContent = ui.conn === 'on' ? (S.model || 'kein Modell') : ui.conn === 'off' ? 'KI-Server nicht erreichbar' : ui.conn === 'auth' ? 'Schlüssel fehlt' : ui.conn === 'mixed' ? 'Adresse blockiert' : 'Verbindung wird geprüft …';
+  $('#newBtn').disabled = $('#projBtn').disabled = ui.busy;
   $('#newBtn').hidden = S.screen === 'start';
   $('#saveBtn').hidden = !hasProject();
   $('#saveBtn').textContent = S.projektId ? 'Speichern' : 'Projekt speichern';
@@ -2053,6 +2072,10 @@ function render() {
   else app.innerHTML = viewResult();
   app.insertAdjacentHTML('beforeend', viewInspector() + viewProjects());
   bind();
+  strategieBind();
+  if (ui.busy && ['start','interview','result','modul'].includes(S.screen)) {
+    app.querySelectorAll('button:not([data-act="cancel"]),textarea,select,input').forEach(el => el.disabled=true);
+  }
   if (S.screen === 'design') { requestAnimationFrame(fitFlyer); if (document.fonts) document.fonts.ready.then(refit); }
 }
 
@@ -2105,20 +2128,22 @@ function viewConnHelp() {
 }
 
 function viewStart() {
-  const ex = ['Ich gestalte einen Flyer für das Sommerfest unseres Sportvereins, er wird im Ort verteilt.', 'Ich soll die Website einer Zahnarztpraxis überarbeiten, die alte ist von 2015 und hat keine Online-Terminbuchung.', 'Ich möchte für mich selbst ein Portfolio aufbauen, um neue Kunden zu gewinnen.'];
+  const ex = ['Ich möchte die Orientierung im Besucherbereich verbessern.', 'Wir wollen die Übergabe im Team vereinfachen.', 'Ich gestalte einen Flyer für das Sommerfest unseres Sportvereins, er wird im Ort verteilt.'];
   return `
   <section class="start">
     <div>
       <h1>Was hast du vor?</h1>
-      <p class="lead">Beschreib dein Projekt in eigenen Worten. Der Kompass stellt dir danach die Fragen, die für genau dieses Projekt wichtig sind, und fasst alles zu einem Steckbrief mit Strategien zusammen.</p>
+      <p class="lead">Ein Satz genügt. Entwickle erste Ideen oder starte direkt mit den Fragen, die dich zu einem umsetzbaren Konzept führen.</p>
       ${errorBox()}
-      <textarea class="bigtext" id="desc" placeholder="Zum Beispiel: Ich soll für ein Café einen Flyer zur Neueröffnung gestalten …">${esc(S.beschreibung)}</textarea>
+      <textarea class="bigtext" id="desc" placeholder="Was möchtest du verändern und für wen?">${esc(S.beschreibung)}</textarea>
       <div class="examples">${ex.map(e => `<button class="example" data-ex="${esc(e)}">${esc(e.split(',')[0])}</button>`).join('')}</div>
+      ${begleitung()}
       <span class="fieldlabel">Wie gründlich?</span>
       <div class="seg" role="group" aria-label="Komplexität">
         ${Object.entries(KOMPLEX).map(([k, v]) => `<button data-k="${k}" aria-pressed="${S.komplexitaet === k}"><strong>${v.name}</strong><span>${v.info}</span></button>`).join('')}
       </div>
-      <button class="btn primary" id="go" ${ui.busy ? 'disabled' : ''}>Projekt analysieren</button>
+      <div class="actions"><button class="btn primary" id="go" ${ui.busy ? 'disabled' : ''}>Projekt analysieren</button><button class="btn" data-st="ideen">Ideen entwickeln</button></div>
+      ${ideenAnzeige()}
       ${ui.busy ? `<div class="live" id="live">${liveInner()}</div>` : ''}
       ${!ui.busy && ui.error ? statLine() : ''}
     </div>
@@ -2138,6 +2163,7 @@ function viewStart() {
         ${ui.models.length ? ui.models.map(m => `<option ${m === S.model ? 'selected' : ''}>${esc(m)}</option>`).join('') : '<option>Keine Modelle gefunden</option>'}
       </select>
       ${isOpenAI() ? '' : `<label class="row small" style="margin-top:14px;gap:10px;align-items:flex-start"><input type="checkbox" id="think" ${S.think === false ? '' : 'checked'} style="margin-top:4px"><span>Denkphase erlauben<br><span class="muted">Bei Modellen, die vorher nachdenken: gründlicher, aber langsamer.</span></span></label>`}
+      ${profilAnzeige()}
       ${viewConnHelp()}
     </aside></div>
   </section>`;
@@ -2183,8 +2209,8 @@ function viewQuestion() {
     const ann = activeFields().filter(f => f.status === 'annahme').length;
     return `<div class="qcard done">
       <h2>Genug Informationen gesammelt.</h2>
-      <p class="muted">Alle Punkte sind beantwortet${ann ? `, ${ann} davon als Annahme der KI. Du kannst sie rechts bestätigen oder ändern, bevor du den Steckbrief erstellst` : ''}.</p>
-      <div class="actions"><button class="btn primary" data-act="result">Steckbrief erstellen</button>${S.ergebnis ? '<button class="btn" data-act="showresult">Letzten Steckbrief ansehen</button>' : ''}</div>
+      <p class="muted">Alle Punkte sind beantwortet${ann ? `, ${ann} davon als Annahme der KI. Du kannst sie rechts bestätigen oder ändern, bevor du das Konzept erstellst` : ''}.</p>
+      <div class="actions"><button class="btn primary" data-act="result">Konzept erstellen</button>${S.ergebnis ? '<button class="btn" data-act="showresult">Letztes Konzept ansehen</button>' : ''}</div>
       <h3 class="deeper-title">Oder vorher tiefer einsteigen</h3>
       <p class="small muted">Jede Vertiefung erstellt sofort einen Entwurf aus deinen Antworten. Schärfen kannst du ihn danach, wenn du willst.</p>
       ${viewModuleTiles(true)}
@@ -2204,31 +2230,38 @@ function viewQuestion() {
     <div class="actions">
       <button class="btn primary" data-act="send">Antworten</button>
       <button class="btn" data-act="unknown">Weiß ich nicht, nimm etwas an</button>
-      ${f && !f.kern ? '<button class="btn ghost" data-act="skip">Überspringen</button>' : ''}
+      ${f ? '<button class="btn ghost" data-act="skip">Überspringen</button>' : ''}
       <span class="spacer"></span>
       <span class="kbd">⌘ + Enter sendet</span>
     </div>
     <div class="actions" style="margin-top:22px;border-top:1px solid var(--line);padding-top:14px">
-      <span class="small muted">Schon genug? Lücken landen als offene Fragen im Steckbrief.</span>
-      <span class="spacer"></span><button class="btn tiny" data-act="result">Steckbrief jetzt erstellen</button>
+      <span class="small muted">Schon genug? Lücken landen als offene Fragen im Konzept.</span>
+      <span class="spacer"></span><button class="btn tiny" data-act="result">Konzept jetzt erstellen</button>
     </div>
   </div>`;
 }
 
 function viewSide() {
-  const skipped = allFields().filter(f => f.skipped);
+  const skipped = allFields().filter(f => f.skipped && !(Strategie.ohneBudget(S) && Strategie.geldFeld(f)));
+  const seite = ui.seite || 'wissen';
   return `<aside class="side" aria-label="Erkenntnisse">
-    <div class="side-head"><h3>Erkenntnisse</h3><span class="small muted">${activeFields().filter(f => !isOpen(f)).length}/${activeFields().length}</span></div>
+    <div class="side-head"><h3>Projektwissen</h3><span class="small muted">${activeFields().filter(f => !isOpen(f)).length}/${activeFields().length}</span></div>
+    <nav class="st-nav" aria-label="Projektwissen">${[['wissen','Überblick'],['methoden','Methoden'],['notizen','Einträge · '+S.notizen.length]].map(([id,t])=>
+      `<button aria-pressed="${seite===id}" data-st="seite" data-id="${id}">${t}</button>`).join('')}</nav>
+    ${seite==='methoden' ? methodenSeite() : seite==='notizen' ? notizEditor()+notizListe() : `
+    ${anregung(StrategieMethoden.empfehlungen(S)[0])}
+    ${kostenHinweis()}
     ${S.phasen.map(p => {
       const fs = p.felder.filter(f => Strategie.erlaubt(S,f)); if (!fs.length) return '';
       return `<div class="phase-group"><div class="phase-title">${esc(p.titel)}</div>${fs.map(viewFact).join('')}</div>`;
     }).join('')}
-    <div class="log"><div class="phase-title">Vertiefen</div>
-      <div class="side-mods">${isDesignProject() ? '<button class="linkbtn" data-act="opendesign"><b>Design-Studio</b></button>' : ''}${methodenListe().map(id => `<button class="linkbtn" data-mod="${id}">${esc(MODULE[id].name)}${modDone(id) ? ' ✓' : empfohlen().includes(id) ? ' ·  empfohlen' : ''}</button>`).join('')}</div>
-    </div>
+    <div class="log"><div class="phase-title">Weiterarbeiten</div>
+      <div class="side-mods"><button class="linkbtn" data-st="seite" data-id="methoden">Alle Methoden</button>
+      ${isDesignProject() ? '<button class="linkbtn" data-act="opendesign">Design-Studio</button>' : ''}
+      <button class="linkbtn" data-act="openpraes">Präsentation erstellen</button></div></div>
     ${skipped.length ? `<div class="skipped">Übersprungen: ${skipped.map(f => `${esc(f.label)} <button class="linkbtn" data-restore="${f.id}">aufnehmen</button>`).join(' · ')}</div>` : ''}
     ${S.log.length ? `<div class="log"><div class="phase-title">Ablauf-Änderungen</div>${S.log.slice(0, 8).map(l => `<div class="log-item"><b>${esc(l.text)}</b>${l.grund ? `<div>${esc(l.grund)}</div>` : ''}</div>`).join('')}</div>` : ''}
-  </aside>`;
+  `}</aside>`;
 }
 
 function viewFact(f) {
@@ -2249,7 +2282,10 @@ function viewFact(f) {
 function viewInterview() {
   return `${viewRoute()}
   <section class="work">
-    <div>${errorBox()}${viewProposals()}${viewQuestion()}${ui.busy ? '' : statLine()}</div>
+    <div class="gespraech">${errorBox()}${viewProposals()}
+      ${begleitung()}${gespraech()}${!ui.busy?impulsAnzeige():''}${viewQuestion()}
+      ${!ui.busy && S.ergebnis && S.aktuell?'<div class="actions"><button class="linkbtn" data-act="showresult">Zum bisherigen Konzept</button></div>':''}
+      ${ui.busy ? '' : statLine()}</div>
     ${viewSide()}
   </section>`;
 }
@@ -2325,12 +2361,17 @@ function viewDesignStudio(r) {
         </div>
         <div class="pc"><div class="pro"><b>Stärke</b>${esc(st.staerke)}</div><div class="con"><b>Risiko</b>${esc(st.risiko)}</div></div>
         ${i === ri ? `<div class="why"><b>Warum diese Richtung?</b> ${esc(r.empfehlung.begruendung)}</div>` : `<button class="linkbtn" data-tab="${ri}">Zur Empfehlung: ${esc(r.strategien[ri].name)}</button>`}
+        ${entscheidung(st,i)}
         <button class="btn primary tiny ds-cta" data-act="opendesign">Im Design-Studio weiterarbeiten</button>
       </div>
     </div>
   </section>`;
 }
 
+function entscheidung(st,i) {
+  const gewaehlt = S.notizen.some(n => n.strategie===st.name);
+  return `<div class="actions"><button class="btn tiny" data-st="wahl" data-i="${i}" ${gewaehlt?'disabled':''}>${gewaehlt?'✓ Deine Entscheidung':'Diesen Weg wählen'}</button></div>`;
+}
 function viewStrategyCards(r) {
   const ri = recIndex(r);
   return `<section class="rs">
@@ -2340,6 +2381,7 @@ function viewStrategyCards(r) {
       <h3>${esc(st.name)}</h3><p>${esc(st.idee)}</p>
       <ul>${(st.umsetzung || []).map(u => `<li>${esc(u)}</li>`).join('')}</ul>
       <div class="pc"><div class="pro"><b>Stärke</b>${esc(st.staerke)}</div><div class="con"><b>Risiko</b>${esc(st.risiko)}</div></div>
+      ${entscheidung(st,k)}
     </article>`).join('')}</div>
     <div class="why"><b>Warum ${esc(r.strategien[ri] ? r.strategien[ri].name : r.empfehlung.strategie)}?</b> ${esc(r.empfehlung.begruendung)}</div>
   </section>`;
@@ -2370,13 +2412,14 @@ function viewResult() {
       <button class="btn" data-act="back">Zurück zum Interview</button>
       <button class="btn" data-act="md">Als Markdown speichern</button>
       <button class="btn" data-act="print">Drucken / als PDF</button>
-      <button class="btn ghost" data-act="result" ${ui.busy ? 'disabled' : ''}>Neu erstellen</button>
+      <button class="btn" data-st="weiter">Umsetzung begleiten ↓</button>
+      <button class="btn ghost" data-act="result"  ${ui.busy ? 'disabled' : ''}>Neu erstellen</button>
       <button class="btn primary" data-act="openpraes" ${ui.busy ? 'disabled' : ''}>Präsentation daraus erstellen</button>
     </div>
     ${window.Praes && Praes.hinweis ? Praes.hinweis() : ''}
     ${errorBox()}
     ${ui.busy ? `<div class="live" id="live" style="margin:0 0 18px">${liveInner()}</div>` : ''}
-    ${!ui.busy && MODULE_ORDER.some(id => modDone(id) && S.module[id].updated > (S.ergebnisZeit || 0)) ? `<div class="m-next"><span>Du hast neue Vertiefungen erstellt, die noch nicht im Steckbrief stecken.</span><button class="btn primary tiny" data-act="result">Steckbrief aktualisieren</button></div>` : ''}
+    ${!ui.busy && MODULE_ORDER.some(id => modDone(id) && S.module[id].updated > (S.ergebnisZeit || 0)) ? `<div class="m-next"><span>Du hast neue Vertiefungen erstellt, die noch nicht im Konzept stecken.</span><button class="btn primary tiny" data-act="result">Konzept aktualisieren</button></div>` : ''}
 
     <header class="hero">
       <div class="hero-text">
@@ -2413,11 +2456,6 @@ function viewResult() {
     ${viewDesignStudio(r)}` : viewStrategyCards(r)}
 
     <section class="rs">
-      <div class="rs-head"><h2>Tiefer einsteigen</h2><p class="muted small">Methoden, um einzelne Bereiche genauer zu durchdenken. Die Ergebnisse fließen in die Projektakte.</p></div>
-      ${viewModuleTiles(false)}
-    </section>
-
-    <section class="rs">
       <div class="rs-head"><h2>Nächste Schritte</h2><span class="stepcount">${doneSteps} von ${steps.length} erledigt</span></div>
       <div class="sbar"><i style="width:${steps.length ? Math.round(100 * doneSteps / steps.length) : 0}%"></i></div>
       <ol class="checklist timeline">${steps.map((st, i) => checkItem('s' + i, st.schritt, st.detail)).join('')}</ol>
@@ -2434,6 +2472,11 @@ function viewResult() {
       </section>
     </div>
 
+    ${weiterarbeiten()}
+    <section class="rs">
+      <div class="rs-head"><h2>Weiterentwickeln</h2><p class="muted small">Empfohlen auf Basis deiner Angaben</p></div>
+      ${viewModuleTiles(false)}
+    </section>
     <details class="rs akte">
       <summary><h2>Projektakte</h2><span class="muted small">alle gesammelten Erkenntnisse</span></summary>
       <table class="facts-table">${activeFields().map(f => `<tr><td>${esc(f.label)}</td><td>${ph(f.wert || '–')} <span class="status ${f.status}">${STATUS_TEXT[f.status]}</span></td></tr>`).join('')}</table>
@@ -2682,7 +2725,7 @@ function viewModule() {
   const id = S.activeModule, m = MODULE[id];
   if (!m) { S.screen = 'interview'; return viewInterview(); }
   const st = S.module[id], d = st && st.data;
-  const back = S.prevScreen === 'result' ? 'Zurück zum Steckbrief' : 'Zurück zum Interview';
+  const back = S.prevScreen === 'result' ? 'Zurück zum Konzept' : 'Zurück zum Interview';
   let body = '';
   if (ui.busy) body = `<div class="live" id="live">${liveInner()}</div>`;
   else if (!d) body = `<div class="rs"><p>${esc(m.kurz)}</p><button class="btn primary" data-modrun="${id}">Analyse erstellen</button></div>`;
@@ -2713,7 +2756,7 @@ function viewModule() {
     <header class="m-hero"><span class="m-icon">${MODULE_ICON[id] || needleSvg()}</span><div><h1>${esc(m.name)}</h1><p>${esc(m.kurz)}</p></div></header>
     ${errorBox()}
     ${body}
-    ${!ui.busy && d && S.ergebnis ? `<div class="m-next"><span>Die Erkenntnisse sind in deiner Projektakte. Aktualisiere den Steckbrief, damit sie dort einfließen.</span><button class="btn primary tiny" data-act="result">Steckbrief aktualisieren</button></div>` : ''}
+    ${!ui.busy && d && S.ergebnis ? `<div class="m-next"><span>Die Erkenntnisse sind in deiner Projektakte. Aktualisiere das Konzept, damit sie dort einfließen.</span><button class="btn primary tiny" data-act="result">Konzept aktualisieren</button></div>` : ''}
   </section>`;
 }
 
@@ -2729,17 +2772,22 @@ const MODULE_ICON = {
 function viewModuleTiles(compact) {
   const rec = empfohlen();
   const dz = isDesignProject() ? `<button class="mtile mtile-design" data-act="opendesign"><span class="m-icon">${DESIGN_ICON}</span><span class="mt-text"><b>Design-Studio${S.design && S.design.spec ? '<em class="ok">Entwurf vorhanden</em>' : '<em>empfohlen</em>'}</b><span>${isWebProject() ? 'Scrollbarer Wireframe der Website mit deinen Texten und Bildern.' : 'Konkreter Entwurf im echten Format, mit deinen Logos, Bildern und Wünschen.'}</span></span></button>` : '';
-  return `<div class="mtiles ${compact ? 'compact' : ''}">${dz}${methodenListe().map(id => {
+  const liste = methodenListe();
+  const prioritaet = liste.filter(id=>rec.includes(id) || modDone(id) || S.gemerkt.includes(id));
+  const weitere = liste.filter(id=>!prioritaet.includes(id));
+  const kachel = id => {
     const m = MODULE[id], done = modDone(id), d = done && S.module[id].data;
     return `<button class="mtile ${done ? 'done' : ''}" data-mod="${id}">
       <span class="m-icon">${MODULE_ICON[id] || needleSvg()}</span>
       <span class="mt-text"><b>${esc(m.name)}${!done && rec.includes(id) ? '<em>empfohlen</em>' : ''}${done ? '<em class="ok">erledigt</em>' : ''}</b>
       <span>${esc(done ? d.zusammenfassung : m.kurz)}</span></span>
     </button>`;
-  }).join('')}<button class="mtile ${S.praes && S.praes.spec ? 'done' : ''}" data-act="openpraes">
+  };
+  return `<div class="mtiles ${compact ? 'compact' : ''}">${dz}${prioritaet.map(kachel).join('')}<button class="mtile ${S.praes && S.praes.spec ? 'done' : ''}" data-act="openpraes">
       <span class="m-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/></svg></span>
       <span class="mt-text"><b>Präsentation${S.praes && S.praes.spec ? '<em class="ok">Folien vorhanden</em>' : ''}</b><span>Folien aus diesem Projekt: kurzes Briefing, Designsystem wählen, als PowerPoint speichern.</span></span>
-    </button></div>`;
+    </button></div>
+    ${weitere.length?`<details class="weitere"><summary>Weitere Methoden (${weitere.length})</summary><div class="mtiles">${weitere.map(kachel).join('')}</div></details>`:''}`;
 }
 
 /* ---------- Entwurf in Übersicht und Druck ---------- */
@@ -2831,7 +2879,7 @@ function printSteckbrief() {
   const ri = recIndex(r);
   const sec = (title, inner) => `<section class="ps"><h2>${esc(title)}</h2>${inner}</section>`;
   const ul = a => `<ul>${(a || []).map(x => `<li>${ph(x)}</li>`).join('')}</ul>`;
-  let h = `<header class="ph"><div class="ph-meta">${esc(S.typ || 'Projekt')} · Projekt-Steckbrief · ${new Date().toLocaleDateString('de-DE')}</div>
+  let h = `<header class="ph"><div class="ph-meta">${esc(S.typ || 'Projekt')} · Umsetzungskonzept · ${new Date().toLocaleDateString('de-DE')}</div>
     <h1>${esc(r.titel)}</h1><p class="ph-lead">${ph(r.kurzbeschreibung)}</p></header>
     <table class="pfacts"><tr><th>Kernbotschaft</th><td>${ph(r.kernbotschaft)}</td></tr><tr><th>Ziel</th><td>${ph(r.ziel_in_einem_satz)}</td></tr>
       <tr><th>Für wen</th><td>${ph(r.zielgruppe_kurz)}</td></tr><tr><th>Erfolg erkennbar an</th><td>${ph(r.erfolg_messbar)}</td></tr></table>`;
@@ -2870,6 +2918,7 @@ function printSteckbrief() {
       return `<div class="pmod"><h3>${esc(MODULE[id].name)}</h3><p class="pmod-sum">${ph(d.zusammenfassung)}</p>${inner}</div>`;
     }).join('') + `</section>`;
   }
+  if (S.notizen.length) h += sec('Projektwissen',ul(S.notizen.map(n => `${tagDatum(n.zeit)} · ${n.art} · ${n.text}`)));
   h += `<section class="ps pbreak"><h2>Projektakte</h2><table class="ptable pakte">${activeFields().map(f => `<tr><th>${esc(f.label)}</th><td>${ph(f.wert || '–')}</td><td class="pst">${STATUS_TEXT[f.status]}</td></tr>`).join('')}</table></section>`;
   doPrint(`<article class="pdoc">${h}</article>`, 'size:A4;margin:16mm 15mm 18mm', 'print-doc');
 }
@@ -3487,7 +3536,7 @@ function viewDesign() {
       ${t.bloecke.map((x, i) => `<div class="ds-block"><input class="input" data-d="texte.bloecke.${i}.titel" value="${esc(x.titel)}" placeholder="Überschrift"><textarea class="input" rows="2" data-d="texte.bloecke.${i}.text" placeholder="Text">${esc(x.text)}</textarea><button class="linkbtn" data-blockdel="${i}">Entfernen</button></div>`).join('')}
       <button class="btn tiny" data-act="blockadd">Textblock hinzufügen</button>
       <label class="ds-l">Handlungsaufforderung<input class="input" data-d="texte.cta" value="${esc(t.cta)}"></label>
-      ${S.ergebnis && S.ergebnis.textentwurf ? '<button class="linkbtn" data-act="retexte">Texte neu aus dem Steckbrief übernehmen</button>' : ''}
+      ${S.ergebnis && S.ergebnis.textentwurf ? '<button class="linkbtn" data-act="retexte">Texte neu aus dem Konzept übernehmen</button>' : ''}
     </details>`}
     <details open><summary>Logos und Bilder <span class="muted small">${D.assets.length || ''}</span></summary>
       <label class="ds-drop" id="ds-drop"><input type="file" id="ds-file" accept="image/*" multiple hidden><b>Dateien wählen oder hierher ziehen</b><span>PNG, JPG, SVG. Beschreibe danach kurz, was zu sehen ist.</span></label>
@@ -3532,9 +3581,9 @@ function viewDesign() {
         ${sp2.hinweise && sp2.hinweise.length ? `<h4 style="margin-top:12px">Für die Umsetzung</h4>${lst(sp2.hinweise)}` : ''}</div>
     </div>`;
   return `<section class="studio-page">
-    <div class="result-actions"><button class="btn" data-act="closedesign">${S.prevScreen === 'result' ? 'Zurück zum Steckbrief' : S.prevScreen === 'modul' ? 'Zurück' : S.prevScreen === 'start' ? 'Zurück zur Startseite' : 'Zurück zum Interview'}</button>
+    <div class="result-actions"><button class="btn" data-act="closedesign">${S.prevScreen === 'result' ? 'Zurück zum Konzept' : S.prevScreen === 'modul' ? 'Zurück' : S.prevScreen === 'start' ? 'Zurück zur Startseite' : 'Zurück zum Interview'}</button>
       <span class="spacer"></span>${sp2 && !bild ? `<button class="btn" data-act="printdesign">${web ? 'Wireframe drucken / PDF' : 'Drucken / PDF in Originalgröße'}</button>` : ''}</div>
-    <header class="m-hero"><span class="m-icon">${DESIGN_ICON}</span><div><h1>${bild ? 'Bild-Design' : 'Design-Studio'}</h1><p>${bild ? 'Text auf ein Foto setzen: Die App misst, wo das Bild ruhig ist, und baut daraus geprüfte Kompositionen.' : 'Hier geht es ums Aussehen: Format, Layout, Bilder und Farben. Die Strategie bleibt im Steckbrief.'}</p></div></header>
+    <header class="m-hero"><span class="m-icon">${DESIGN_ICON}</span><div><h1>${bild ? 'Bild-Design' : 'Design-Studio'}</h1><p>${bild ? 'Text auf ein Foto setzen: Die App misst, wo das Bild ruhig ist, und baut daraus geprüfte Kompositionen.' : 'Hier geht es ums Aussehen: Format, Layout, Bilder und Farben. Die Strategie bleibt im Konzept.'}</p></div></header>
     ${window.BildDesign ? BildDesign.umschalter() : ''}
     ${errorBox()}
     <div class="ds-grid">${panel}<div class="ds-main">${main}</div></div>
@@ -4058,6 +4107,7 @@ async function applySnapshot(rec) {
   const keep = { host: S.host, model: S.model, think: S.think, provider: S.provider };
   S = Strategie.init(Object.assign(freshState(keep), rec.state, keep));
   S.module = S.module || {};
+  ui.seite='wissen'; ui.editing=null;
   S.projektId = rec.id || S.projektId;
   ui.error = null; ui.notice = null; ui.projPanel = false; ui.calls = []; ui.lastCall = null;
   save(); render(); window.scrollTo({ top: 0 });
@@ -4095,7 +4145,7 @@ async function importProject(file) {
 const fmtDate = iso => { try { const d = new Date(iso); return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ', ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
 function projectCards(list) {
   return list.map(p => `<div class="pcard ${p.id === S.projektId ? 'cur' : ''}">
-    <div class="pcard-main"><b>${esc(p.titel)}</b><span>${esc(p.typ || 'Projekt')} · ${fmtDate(p.gespeichert)}${p.state && p.state.ergebnis ? ' · Steckbrief' : ''}${p.state && p.state.design && p.state.design.spec ? ' · Entwurf' : ''}</span>
+    <div class="pcard-main"><b>${esc(p.titel)}</b><span>${esc(p.typ || 'Projekt')} · ${fmtDate(p.gespeichert)}${p.state && p.state.ergebnis ? ' · Konzept' : ''}${p.state && p.state.design && p.state.design.spec ? ' · Entwurf' : ''}</span>
       <div class="pbar"><i style="width:${p.fortschritt || 0}%"></i></div></div>
     <div class="pcard-act">${p.id === S.projektId ? '<span class="small muted">geöffnet</span>' : `<button class="btn tiny primary" data-popen="${p.id}">Öffnen</button>`}
       <button class="linkbtn" data-pexport="${p.id}">Als Datei</button><button class="linkbtn" data-pdel="${p.id}">Löschen</button></div>
@@ -4489,6 +4539,7 @@ function bind() {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
     if (S.screen === 'design' && siteClick(e, d)) return;
+    if (d.st) return strategieKlick(d);
     if (d.ex) { S.beschreibung = $('#desc').value = d.ex; return; }
     if (d.k) { S.komplexitaet = d.k; save(); render(); return; }
     if (b.id === 'go') return startProject();
@@ -4496,7 +4547,7 @@ function bind() {
     if (d.prov) { const alt = ANBIETER[S.provider] || ANBIETER.ollama; if (!S.host || S.host === alt.host) S.host = ANBIETER[d.prov].host; S.provider = d.prov; S.model = ''; ui.models = []; ui.rfStufe = null; save(); ui.conn = 'unknown'; render(); return checkServer(); }
     if (d.act === 'keyshow') { ui.keyShow = !ui.keyShow; const k = $('#apikey'); if (k) { k.type = ui.keyShow ? 'text' : 'password'; b.textContent = ui.keyShow ? 'Verbergen' : 'Zeigen'; } return; }
     if (d.act === 'keyforget') { setKey(''); render(); return checkServer(); }
-    if (d.chip !== undefined) { const t = $('#answer'); t.value = S.aktuell.vorschlaege[+d.chip]; t.focus(); return; }
+    if (d.chip !== undefined) { const t = $('#answer'); t.value = S.aktuell.vorschlaege[+d.chip]; t.dispatchEvent(new Event('input')); t.focus(); return; }
     if (d.ask) { if (S.screen === 'interview' && !ui.busy) askNow(d.ask); return; }
     if (d.edit) return editField(d.edit);
     if (d.save) return saveEdit(d.save);
@@ -4586,7 +4637,7 @@ $('#newBtn').onclick = async () => {
   if (!ok && !confirm('Das aktuelle Projekt konnte nicht gespeichert werden. Trotzdem verwerfen?')) return;
   if (!ok) ((S.design && S.design.assets) || []).forEach(a => IDB.del(a.id));
   if (ok && hasProject()) toast('Bisheriges Projekt liegt unter „Projekte“');
-  S = freshState(S); ui.error = null; save(); render();
+  S = freshState(S); ui.seite='wissen'; ui.editing=null; ui.error = null; save(); render();
 };
 
 if (!ANBIETER[S.provider]) S.provider = 'ollama';

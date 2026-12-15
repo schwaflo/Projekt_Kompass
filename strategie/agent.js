@@ -37,7 +37,7 @@ async function strategieFrage(prompt,schema,kind,extra = '') {
   });
 }
 async function interviewRunde(cur, antwort, annahme) {
-  const kurz = modellProfil()?.kurz;
+  const kurz = modellProfil()?.kurz ?? (ui.kurzProfil===profilKey());
   const kontext = strategieAkte(true);
   const verlauf = S.verlauf.slice(-3).map(v => [Strategie.clip(v.frage,150), Strategie.clip(v.antwort,180)]);
   const basis = `Projektstand: ${kontext}
@@ -83,7 +83,7 @@ function budgetWahl(wert) {
       ph.felder.push(f);
     }
     f.skipped = false;
-    if (isOpen(f)) S.aktuell = genericQuestion(f);
+    if (isOpen(f)) S.aktuell = genericQuestion(f); else ui.editing=f.id;
   } else if (S.aktuell && (!isOpen(findField(S.aktuell.feld)) || Strategie.kosten.test(S.aktuell.frage))) {
     S.aktuell = nextFallback();
   }
@@ -94,7 +94,9 @@ function konzeptKontext() {
   const r = S.ergebnis;
   if (!r) return '';
   const erledigt = r.naechste_schritte.filter((_,i) => S.check?.['s'+i]).map(x => x.schritt);
-  return '\nBisherige Empfehlung und erledigte Schritte: ' + JSON.stringify({empfehlung:r.empfehlung,erledigt}) +
+  const entscheidung = S.notizen.find(n=>n.strategie);
+  return (entscheidung ? '\nVerbindliche Wahl der Person, hat Vorrang vor früherer Empfehlung: ' + entscheidung.text : '') +
+    '\nBisherige Empfehlung und erledigte Schritte: ' + JSON.stringify({empfehlung:r.empfehlung,erledigt}) +
     '\nPasse die Strategie an die neuesten Beobachtungen und Entscheidungen an. Wiederhole abgeschlossene Arbeit nicht als neue Aufgabe.';
 }
 function schrittGrenzen(r) {
