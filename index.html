@@ -1156,16 +1156,21 @@ code.cmd{display:block;font-size:.76rem;background:var(--surface);border:1px sol
     <button class="btn ghost tiny" id="praesBtn">Präsentation</button>
     <button class="btn ghost tiny" id="projBtn">Projekte</button>
     <button class="btn tiny" id="saveBtn" hidden>Speichern</button>
-    <span class="pill" id="connPill"><span class="dot" id="connDot"></span><span id="connText">Verbindung wird geprüft …</span></span>
+    <button id="connPill" aria-haspopup="dialog" aria-controls="modellDialog" title="KI-Modell und Server ändern">
+      <span class="dot" id="connDot"></span><b>KI</b><span id="connText">Verbinden</span>
+      <svg viewBox="0 0 16 16" aria-hidden="true" width="16" height="16"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+    </button>
     <button class="btn ghost" id="newBtn" hidden>Neues Projekt</button>
   </header>
   <main id="app"></main>
 </div>
 
+<dialog id="modellDialog" aria-labelledby="modellTitel"></dialog>
 <script src="strategie/kern.js"></script>
 <script src="strategie/methoden.js"></script>
 <script src="strategie/agent.js"></script>
 <script src="strategie/ansicht.js"></script>
+<script src="strategie/modelle.js"></script>
 <script>
 /* ============================================================
    Projekt-Kompass – Prototyp
@@ -1364,34 +1369,27 @@ const ANBIETER = {
   openai: { name: 'Anderer Server', host: 'http://localhost:8080', info: 'OpenAI-kompatibel: llama.cpp, Jan, vLLM oder Cloud-API', openai: true }
 };
 const KEY_STORE = 'projektkompass.apikey';
-const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ui.memKey || ''; } };
-const setKey = k => { ui.memKey = k; try { k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); } catch {} };
+const keyOrt = host => KEY_STORE+':'+serverBasis(host);
+const getKey = (host=S.host) => { try { return localStorage.getItem(keyOrt(host)) || ''; } catch { return ui.memKeys?.[keyOrt(host)] || ''; } };
+const setKey = k => {
+  const ort=keyOrt(S.host);
+  (ui.memKeys ||= {})[ort]=k;
+  try { k ? localStorage.setItem(ort,k) : localStorage.removeItem(ort); } catch {}
+};
+// Bestehende Schlüssel vor eventueller Serverauswahl per Link an ihre bisherige Adresse binden.
+try {
+  const alt=localStorage.getItem(KEY_STORE);
+  if (alt) { setKey(alt); if (getKey()===alt) localStorage.removeItem(KEY_STORE); }
+} catch {}
 const isOpenAI = () => !!(ANBIETER[S.provider] || ANBIETER.ollama).openai;
 const srvName = () => (ANBIETER[S.provider] || ANBIETER.ollama).name === 'Anderer Server' ? 'Der KI-Server' : (ANBIETER[S.provider] || ANBIETER.ollama).name;
-const apiBase = () => String(S.host || '').trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+const apiBase = () => serverBasis(S.host);
 const authH = () => { const k = getKey(); return k ? { Authorization: 'Bearer ' + k } : {}; };
 const isLocalHost = u => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(u);
 const pageIsLocal = () => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === 'file:';
 const isCloud = () => !isLocalHost(apiBase()) && !/^https?:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^/]*\.local)/i.test(apiBase());
 /* Eine HTTPS-Seite darf keine unverschlüsselten Adressen anderer Rechner aufrufen (localhost ausgenommen) */
 const mixedBlocked = () => location.protocol === 'https:' && /^http:/i.test(apiBase()) && !isLocalHost(apiBase());
-
-async function checkServer() {
-  ui.connMsg = '';
-  if (mixedBlocked()) { ui.conn = 'mixed'; ui.models = []; renderConn(); if (S.screen === 'start') render(); return; }
-  try {
-    const r = await fetch(apiBase() + (isOpenAI() ? '/v1/models' : '/api/tags'), { headers: authH() });
-    if (r.status === 401 || (r.status === 403 && isOpenAI())) { ui.conn = 'auth'; ui.models = []; renderConn(); if (S.screen === 'start') render(); return; }
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const d = await r.json();
-    ui.models = isOpenAI() ? (d.data || []).map(m => m.id).filter(Boolean).sort() : (d.models || []).map(m => m.name);
-    ui.conn = 'on';
-    if (!S.model || !ui.models.includes(S.model)) S.model = ui.models[0] || '';
-    anwendenProfil();
-  } catch (e) { ui.conn = 'off'; ui.models = []; ui.connMsg = e.message; }
-  renderConn(); if (S.screen === 'start') render();
-}
-const checkOllama = checkServer;
 
 /* Antwortformat erzwingen: OpenAI-kompatible Server kennen verschiedene Stufen */
 const RF_STUFEN = ['json_schema', 'json_object', 'keins'];
@@ -1454,7 +1452,8 @@ function looksLikeLoop(t) {
 
 async function llm(userPrompt, schema, kind = 'turn', opts = {}) {
   const attempt = opts.attempt || 1;
-  if (!S.model) throw new Error(isOpenAI() ? 'Kein Modell ausgewählt. Lade in deinem KI-Server ein Modell und klicke auf der Startseite auf „Verbinden“.' : 'Kein Modell ausgewählt. Lade zuerst ein Modell in Ollama (z. B. „ollama pull …“).');
+  if (ui.conn==='fehlt' && !opts.model) throw new Error('Das bisherige Modell ist nicht mehr verfügbar. Wähle oben unter „KI“ ein anderes.');
+  if (!S.model) throw new Error(isOpenAI() ? 'Kein Modell ausgewählt. Lade in deinem KI-Server ein Modell und klicke oben auf „KI“ und „Verbinden“.' : 'Kein Modell ausgewählt. Lade zuerst ein Modell in Ollama (z. B. „ollama pull …“).');
   if (mixedBlocked()) throw new Error('Diese Seite läuft über HTTPS und darf deshalb keine unverschlüsselte Adresse eines anderen Rechners aufrufen. Nutze http://localhost oder eine HTTPS-Adresse.');
   const think = ui.thinkUnsupported ? undefined : (opts.think !== undefined ? opts.think : (S.think === false || ui.sessionNoThink ? false : undefined));
   const model = opts.model || S.model;
@@ -1487,11 +1486,11 @@ async function llm(userPrompt, schema, kind = 'turn', opts = {}) {
     r = await fetch(apiBase() + (oa ? '/v1/chat/completions' : '/api/chat'), { method: 'POST', headers: { 'Content-Type': 'application/json', ...authH() }, body: JSON.stringify(body), signal: ctrl.signal });
   } catch (e) {
     if (abortWhy === 'user') throw new Error('Abgebrochen. Du kannst es erneut versuchen, zum Beispiel ohne Denkphase.');
-    throw new Error(`${srvName()} ist unter ${apiBase()} nicht erreichbar oder blockiert diese Seite. Auf der Startseite unter „KI-Server“ steht, was zu tun ist.`);
+    throw new Error(`${srvName()} ist unter ${apiBase()} nicht erreichbar oder blockiert diese Seite. Oben unter „KI“ steht, was zu tun ist.`);
   }
   if (!r.ok) {
     const t = (await r.text()).slice(0, 300);
-    if (r.status === 401 || (oa && r.status === 403)) { ui.conn = 'auth'; renderConn(); throw new Error('Der Zugangsschlüssel fehlt oder ist falsch. Trag ihn auf der Startseite unter „KI-Server“ ein.'); }
+    if (r.status === 401 || (oa && r.status === 403)) { ui.conn = 'auth'; renderConn(); throw new Error('Der Zugangsschlüssel fehlt oder ist falsch. Trag ihn oben unter „KI“ ein.'); }
     if (body.think === false && /think/i.test(t)) { ui.thinkUnsupported = true; return llm(userPrompt, schema, kind, { ...opts, think: undefined }); }
     /* Server kennt das strenge Antwortformat nicht: eine Stufe einfacher versuchen */
     if (oa && [400, 404, 415, 422, 500].includes(r.status) && /response_format|json_schema|json_object|schema|grammar/i.test(t) && rf !== 'keins') {
@@ -1605,16 +1604,19 @@ let modellInfoLauf = null;
 function ladeModellInfo() {
   if (isOpenAI()) return Promise.resolve(false);
   if (modellInfoLauf) return modellInfoLauf;
-  const offen = (ui.models || []).filter(m => !(m in ui.modellInfo));
+  const info = ui.modellInfo;
+  const offen = (ui.models || []).filter(m => !(m in info));
   if (!offen.length) return Promise.resolve(false);
   modellInfoLauf = (async () => {
     for (const m of offen) {
+      if (info !== ui.modellInfo) return false;
       try {
         const r = await fetch(apiBase() + '/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authH() }, body: JSON.stringify({ model: m }) });
         const d = r.ok ? await r.json() : {};
-        ui.modellInfo[m] = { faehig: Array.isArray(d.capabilities) ? d.capabilities : null, groesse: parseFloat((d.details || {}).parameter_size) || 0 };
-      } catch { ui.modellInfo[m] = { faehig: null, groesse: 0 }; }
+        info[m] = { faehig: Array.isArray(d.capabilities) ? d.capabilities : null, groesse: parseFloat((d.details || {}).parameter_size) || 0 };
+      } catch { info[m] = { faehig: null, groesse: 0 }; }
     }
+    if (info !== ui.modellInfo) return false;
     modellInfoLauf = null;
     return true;
   })();
@@ -1727,15 +1729,9 @@ function startProject() {
   const text = $('#desc').value.trim();
   if (text.length < 10) { ui.error = 'Beschreibe dein Projekt in ein, zwei Sätzen, damit der Kompass loslegen kann.'; render(); return; }
   S.beschreibung = text;
+  if (!S.model || ui.conn==='fehlt') return modellDialog();
   run('Kompass liest dein Projekt …', async () => {
-    if (isLocalHost(apiBase()) && S.model && !modellProfil()) {
-      try { await pruefeModell(); }
-      catch (err) {
-        if (err.message.startsWith('Abgebrochen')) throw err;
-        ui.notice = 'Der Modelltest war nicht eindeutig. Die Analyse läuft mit getrennten Schritten.';
-        ui.kurzProfil = profilKey();
-      }
-    }
+    await profilVorInterview();
     const k = S.komplexitaet;
     const prompt = `PROJEKTBESCHREIBUNG DER PERSON:
 """${text}"""
@@ -1791,6 +1787,7 @@ function nextFallback() {
 function submitAnswer(answerText, annahme = false) {
   const antwort = (answerText ?? $('#answer').value).trim();
   if (ui.busy || !antwort || !S.aktuell) return;
+  if (!S.model || ui.conn==='fehlt') return modellDialog();
   const cur = S.aktuell;
   ui.notice = null;
   run('Kompass sortiert deine Antwort ein …', async () => {
@@ -2054,7 +2051,10 @@ function downloadMd() {
 function renderConn() {
   const dot = $('#connDot'), t = $('#connText');
   dot.className = 'dot ' + (ui.conn === 'on' ? 'on' : ['off', 'auth', 'mixed'].includes(ui.conn) ? 'off' : '');
-  t.textContent = ui.conn === 'on' ? (S.model || 'kein Modell') : ui.conn === 'off' ? 'KI-Server nicht erreichbar' : ui.conn === 'auth' ? 'Schlüssel fehlt' : ui.conn === 'mixed' ? 'Adresse blockiert' : 'Verbindung wird geprüft …';
+  const erreichbar = ui.conn === 'on';
+  t.textContent = (erreichbar || ui.conn==='manuell') && S.model ? S.model : ui.conn==='unknown' ? 'Verbinden …' : erreichbar || ui.conn==='fehlt' ? 'Modell wählen' : 'Verbinden';
+  $('#connPill').title = ui.busy ? 'Nach dem laufenden Aufruf wechseln' : 'KI-Modell und Server ändern · '+ (S.model || ANBIETER[S.provider].name);
+  $('#connPill').setAttribute('aria-label', 'KI-Modell und Server ändern, '+t.textContent);
   $('#newBtn').disabled = $('#projBtn').disabled = ui.busy;
   $('#newBtn').hidden = S.screen === 'start';
   $('#saveBtn').hidden = !hasProject();
@@ -2064,7 +2064,7 @@ function renderConn() {
 function render() {
   renderConn();
   const app = $('#app');
-  if (S.screen === 'start') app.innerHTML = viewStart();
+  if (S.screen === 'start') { app.innerHTML = viewStart(); aktualisiereStartModell(); }
   else if (S.screen === 'interview') app.innerHTML = viewInterview();
   else if (S.screen === 'modul') app.innerHTML = viewModule();
   else if (S.screen === 'design') app.innerHTML = viewDesign();
@@ -2090,18 +2090,19 @@ function viewPraesFehlt() {
 function errorBox() {
   const n = ui.notice ? `<div class="notice" role="status">${esc(ui.notice)}</div>` : '';
   if (!ui.error) return n;
-  return n + `<div class="error" role="alert">${esc(ui.error)} ${ui.retry ? '<button class="linkbtn" data-act="retry">Erneut versuchen</button>' : ''}</div>`;
+  return n + `<div class="error" role="alert">${esc(ui.error)} ${ui.retry ? '<button class="linkbtn" data-act="retry">Erneut versuchen</button> · <button class="linkbtn" data-act="modell">KI-Modell wechseln</button>' : ''}</div>`;
 }
 
-function viewConnHelp() {
-  const o = location.origin, P = S.provider, lokal = pageIsLocal();
+function viewConnHelp(P,host,conn) {
+  const o = location.origin, lokal = pageIsLocal();
   const code = t => `<code class="cmd">${esc(t)}</code>`;
-  if (ui.conn === 'on') return isCloud()
-    ? `<p class="conn-note warn">Verbunden mit ${esc(apiBase())}. Deine Projektdaten werden an diesen Anbieter geschickt.</p>`
-    : `<p class="conn-note ok">Verbunden. Alles läuft auf deinem Rechner, Projektdaten verlassen ihn nicht.</p>`;
-  if (ui.conn === 'unknown') return '';
-  if (ui.conn === 'mixed') return `<div class="conn-help"><b>Diese Adresse blockiert der Browser.</b><p>Die Seite läuft über HTTPS und darf deshalb keine unverschlüsselte Adresse eines anderen Rechners (${esc(apiBase())}) aufrufen. Erlaubt sind <code>http://localhost:…</code> für den eigenen Rechner oder eine Adresse mit <code>https://</code>.</p></div>`;
-  if (ui.conn === 'auth') return `<div class="conn-help"><b>Der Server verlangt einen Zugangsschlüssel.</b><p>Trag oben deinen Schlüssel ein und klicke auf „Verbinden“. Ist er schon eingetragen, ist er falsch oder abgelaufen.</p></div>`;
+  if (conn==='fehlt') return '<p class="conn-note warn">Das bisherige Modell ist nicht mehr verfügbar. Wähle ein anderes Modell aus der Liste.</p>';
+  if (conn === 'on') return !isLocalHost(host)
+    ? `<p class="conn-note warn">Verbunden mit ${esc(host)}. Deine Projektdaten werden an diesen Anbieter geschickt.</p>`
+    : `<p class="conn-note ok">Lokaler Server verbunden.</p>`;
+  if (['unknown','laden','adresse','manuell'].includes(conn)) return '';
+  if (conn === 'mixed') return `<div class="conn-help"><b>Diese Adresse blockiert der Browser.</b><p>Die Seite läuft über HTTPS und darf deshalb keine unverschlüsselte Adresse eines anderen Rechners (${esc(host)}) aufrufen. Erlaubt sind <code>http://localhost:…</code> für den eigenen Rechner oder eine Adresse mit <code>https://</code>.</p></div>`;
+  if (conn === 'auth') return `<div class="conn-help"><b>Der Server verlangt einen Zugangsschlüssel.</b><p>Trag den Schlüssel ein und klicke auf „Verbinden“. Ist er schon eingetragen, ist er falsch oder abgelaufen.</p></div>`;
   const steps = [];
   if (P === 'ollama') {
     steps.push(`Ollama starten (App öffnen oder im Terminal <code>ollama serve</code>).`);
@@ -2122,9 +2123,9 @@ function viewConnHelp() {
     steps.push('Lokaler Server (llama.cpp, Jan, vLLM …): starten und Adresse mit Port oben eintragen. Der Server muss Anfragen von dieser Seite erlauben (CORS).');
     steps.push(`Cloud-Anbieter: Adresse wie ${code('https://api.openai.com/v1')} oder ${code('https://openrouter.ai/api/v1')} eintragen und den API-Schlüssel des Anbieters verwenden.`);
   }
-  if (!lokal && isLocalHost(apiBase())) steps.push('Fragt der Browser, ob diese Seite auf Geräte im lokalen Netzwerk zugreifen darf: „Zulassen“ wählen. Safari blockiert solche Verbindungen, nimm dann Chrome, Edge oder Firefox.');
+  if (!lokal && isLocalHost(host)) steps.push('Fragt der Browser, ob diese Seite auf Geräte im lokalen Netzwerk zugreifen darf: „Zulassen“ wählen. Safari blockiert solche Verbindungen, nimm dann Chrome, Edge oder Firefox.');
   steps.push('Danach oben auf „Verbinden“ klicken.');
-  return `<div class="conn-help"><b>${esc(srvName())} ist unter ${esc(apiBase() || '(keine Adresse)')} nicht erreichbar.</b><ol class="howto">${steps.map(x => `<li>${x}</li>`).join('')}</ol></div>`;
+  return `<div class="conn-help"><b>${esc(ANBIETER[P].name)} ist unter ${esc(host || '(keine Adresse)')} nicht erreichbar.</b><ol class="howto">${steps.map(x => `<li>${x}</li>`).join('')}</ol></div>`;
 }
 
 function viewStart() {
@@ -2147,25 +2148,9 @@ function viewStart() {
       ${ui.busy ? `<div class="live" id="live">${liveInner()}</div>` : ''}
       ${!ui.busy && ui.error ? statLine() : ''}
     </div>
-    <div class="startside">${window.BildDesign ? BildDesign.einstieg() : ''}${ui.projekte && ui.projekte.length ? `<section class="startlist"><div class="side-head"><h3>Weitermachen</h3><button class="linkbtn" data-act="openprojpanel">Alle Projekte</button></div><div class="plist">${projectCards(ui.projekte.slice(0, 4))}</div></section>` : ''}
-    <aside class="panel">
-      <h3>KI-Server</h3>
-      <p class="small muted" style="margin:2px 0 12px">Die App läuft in deinem Browser und spricht direkt mit deinem eigenen KI-Server.</p>
-      <div class="srv-seg" role="group" aria-label="Anbieter">${Object.entries(ANBIETER).map(([k, a]) => `<button data-prov="${k}" aria-pressed="${S.provider === k}" title="${esc(a.info)}">${esc(a.name)}</button>`).join('')}</div>
-      <label class="small muted" for="host">Adresse mit Port</label>
-      <input class="input" id="host" value="${esc(S.host)}" placeholder="${esc((ANBIETER[S.provider] || ANBIETER.ollama).host)}" spellcheck="false" autocomplete="off" style="margin:4px 0 10px">
-      <label class="small muted" for="apikey">Zugangsschlüssel ${isOpenAI() ? '(bei Cloud-Anbietern nötig, lokal meist leer)' : '(optional, nur wenn dein Server einen verlangt)'}</label>
-      <div class="row" style="margin:4px 0 4px"><input class="input" id="apikey" type="password" value="${esc(getKey())}" placeholder="leer lassen, wenn keiner nötig" autocomplete="off" spellcheck="false"><button class="btn tiny" data-act="keyshow" type="button">${ui.keyShow ? 'Verbergen' : 'Zeigen'}</button></div>
-      <p class="small muted" style="margin:0 0 10px">Der Schlüssel bleibt nur in diesem Browser gespeichert und wird nie mit Projekten exportiert.${getKey() ? ' <button class="linkbtn" data-act="keyforget">Schlüssel vergessen</button>' : ''}</p>
-      <button class="btn primary tiny" id="recheck">Verbinden</button>
-      <label class="small muted" for="model" style="display:block;margin-top:14px">Modell</label>
-      <select class="input" id="model" style="margin-top:4px" ${ui.models.length ? '' : 'disabled'}>
-        ${ui.models.length ? ui.models.map(m => `<option ${m === S.model ? 'selected' : ''}>${esc(m)}</option>`).join('') : '<option>Keine Modelle gefunden</option>'}
-      </select>
-      ${isOpenAI() ? '' : `<label class="row small" style="margin-top:14px;gap:10px;align-items:flex-start"><input type="checkbox" id="think" ${S.think === false ? '' : 'checked'} style="margin-top:4px"><span>Denkphase erlauben<br><span class="muted">Bei Modellen, die vorher nachdenken: gründlicher, aber langsamer.</span></span></label>`}
-      ${profilAnzeige()}
-      ${viewConnHelp()}
-    </aside></div>
+    <div class="startside"><aside class="panel" id="startModell"></aside>${ui.projekte && ui.projekte.length ? `<section class="startlist"><div class="side-head"><h3>Weitermachen</h3><button class="linkbtn" data-act="openprojpanel">Alle Projekte</button></div><div class="plist">${projectCards(ui.projekte.slice(0, 4))}</div></section>` : ''}
+      ${window.BildDesign ? BildDesign.einstieg() : ''}
+    </div>
   </section>`;
 }
 
@@ -2244,7 +2229,8 @@ function viewQuestion() {
 function viewSide() {
   const skipped = allFields().filter(f => f.skipped && !(Strategie.ohneBudget(S) && Strategie.geldFeld(f)));
   const seite = ui.seite || 'wissen';
-  return `<aside class="side" aria-label="Erkenntnisse">
+  return `<aside class="side" id="projektwissen" aria-label="Projektwissen" tabindex="-1">
+    <button class="linkbtn mobilsprung" data-sprung="gespraech">↑ Zurück zum Gespräch</button>
     <div class="side-head"><h3>Projektwissen</h3><span class="small muted">${activeFields().filter(f => !isOpen(f)).length}/${activeFields().length}</span></div>
     <nav class="st-nav" aria-label="Projektwissen">${[['wissen','Überblick'],['methoden','Methoden'],['notizen','Einträge · '+S.notizen.length]].map(([id,t])=>
       `<button aria-pressed="${seite===id}" data-st="seite" data-id="${id}">${t}</button>`).join('')}</nav>
@@ -2281,8 +2267,9 @@ function viewFact(f) {
 
 function viewInterview() {
   return `${viewRoute()}
+  <nav class="mobilsprung" aria-label="Analysebereiche"><button class="linkbtn" data-sprung="projektwissen">Projektwissen ↓</button><button class="linkbtn" data-sprung="methoden">Methoden ↓</button><button class="linkbtn" data-sprung="notizen">Einträge ↓</button></nav>
   <section class="work">
-    <div class="gespraech">${errorBox()}${viewProposals()}
+    <div class="gespraech" id="gespraech" tabindex="-1">${errorBox()}${viewProposals()}
       ${begleitung()}${gespraech()}${!ui.busy?impulsAnzeige():''}${viewQuestion()}
       ${!ui.busy && S.ergebnis && S.aktuell?'<div class="actions"><button class="linkbtn" data-act="showresult">Zum bisherigen Konzept</button></div>':''}
       ${ui.busy ? '' : statLine()}</div>
@@ -4539,14 +4526,17 @@ function bind() {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
     if (S.screen === 'design' && siteClick(e, d)) return;
+    if (d.sprung) {
+      const zurueck=d.sprung==='gespraech';
+      if (!zurueck) { ui.seite=d.sprung==='projektwissen'?'wissen':d.sprung; render(); }
+      const ziel=zurueck ? $('#gespraech') : $('#projektwissen');
+      ziel.focus({preventScroll:true}); ziel.scrollIntoView({block:'start'}); return;
+    }
     if (d.st) return strategieKlick(d);
     if (d.ex) { S.beschreibung = $('#desc').value = d.ex; return; }
     if (d.k) { S.komplexitaet = d.k; save(); render(); return; }
     if (b.id === 'go') return startProject();
-    if (b.id === 'recheck') { S.host = $('#host').value.trim() || ANBIETER[S.provider].host; setKey($('#apikey').value.trim()); save(); ui.conn = 'unknown'; ui.rfStufe = null; renderConn(); render(); return checkServer(); }
-    if (d.prov) { const alt = ANBIETER[S.provider] || ANBIETER.ollama; if (!S.host || S.host === alt.host) S.host = ANBIETER[d.prov].host; S.provider = d.prov; S.model = ''; ui.models = []; ui.rfStufe = null; save(); ui.conn = 'unknown'; render(); return checkServer(); }
-    if (d.act === 'keyshow') { ui.keyShow = !ui.keyShow; const k = $('#apikey'); if (k) { k.type = ui.keyShow ? 'text' : 'password'; b.textContent = ui.keyShow ? 'Verbergen' : 'Zeigen'; } return; }
-    if (d.act === 'keyforget') { setKey(''); render(); return checkServer(); }
+    if (d.act === 'modell') return modellDialog();
     if (d.chip !== undefined) { const t = $('#answer'); t.value = S.aktuell.vorschlaege[+d.chip]; t.dispatchEvent(new Event('input')); t.focus(); return; }
     if (d.ask) { if (S.screen === 'interview' && !ui.busy) askNow(d.ask); return; }
     if (d.edit) return editField(d.edit);
@@ -4614,10 +4604,6 @@ function bind() {
     if (t.id === 'importFile') { const f = t.files[0]; t.value = ''; if (f) importProject(f); return; } if (t.id === 'ds-file') { addFiles([...t.files]); t.value = ''; return; } if (t.dataset && t.dataset.d && t.dataset.rr) { designSet(t.dataset.d, t.value); render(); } };
   const dz = $('#ds-drop');
   if (dz) { dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = () => dz.classList.remove('over'); dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); addFiles([...e.dataTransfer.files]); }; }
-  const ak = $('#apikey'); if (ak) { if (ui.keyShow) ak.type = 'text'; ak.onkeydown = e => { if (e.key === 'Enter') $('#recheck').click(); }; }
-  const hi = $('#host'); if (hi) hi.onkeydown = e => { if (e.key === 'Enter') $('#recheck').click(); };
-  const th = $('#think'); if (th) th.onchange = () => { S.think = th.checked; save(); };
-  const m = $('#model'); if (m) m.onchange = () => { S.model = m.value; anwendenProfil(); save(); render(); };
   const a = $('#answer'); if (a) { a.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submitAnswer(); } }; }
   const desc = $('#desc'); if (desc) { desc.oninput = () => { S.beschreibung = desc.value; }; desc.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); startProject(); } }; }
 }
@@ -4627,6 +4613,10 @@ $('#app').addEventListener('focusout', e => {
   if (t.dataset.path) { designSet(t.dataset.path, t.innerText.replace(/\n{2,}/g, '\n').trim()); setTimeout(() => { if (!document.getElementById('ds-stage')?.contains(document.activeElement)) fitFlyer(); }, 60); }
   if (t.dataset.sec !== undefined && sp.sektionen && sp.sektionen[+t.dataset.sec]) { sp.sektionen[+t.dataset.sec][t.dataset.f] = t.innerText.trim(); save(); }
 });
+$('#connPill').onclick = modellDialog;
+new ResizeObserver(([e]) => {
+  document.documentElement.style.setProperty('--kopfrand', Math.ceil(e.target.offsetHeight+12)+'px');
+}).observe($('.top'));
 $('#saveBtn').onclick = () => saveProject(false);
 $('#projBtn').onclick = () => openProjects();
 $('#praesBtn').onclick = () => { if (!ui.busy) openPraes(); };
@@ -4646,7 +4636,7 @@ try {
   const h = new URLSearchParams(location.hash.slice(1));
   if (ANBIETER[h.get('anbieter')]) { S.provider = h.get('anbieter'); if (!h.get('server')) S.host = ANBIETER[S.provider].host; }
   if (h.get('server')) S.host = h.get('server');
-  if (h.has('anbieter') || h.has('server')) { save(); history.replaceState(null, '', location.pathname + location.search); }
+  if (h.has('anbieter') || h.has('server')) { S.model=''; save(); history.replaceState(null, '', location.pathname + location.search); }
 } catch {}
 render();
 checkServer();

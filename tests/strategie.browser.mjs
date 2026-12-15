@@ -1,0 +1,306 @@
+// Optionaler End-to-End-Test mit Chrome in einem temporären Profil.
+// Alle Seitenaufrufe und Modellanfragen werden lokal beantwortet.
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+import fs from 'node:fs/promises';
+import { strict as assert } from 'node:assert';
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const page = await browser.newPage({ viewport: { width: 1350, height: 940 }, serviceWorkers: 'block' });
+page.setDefaultTimeout(10000);
+const logs = [],
+  errors = [];
+page.on('pageerror', (err) => {
+  errors.push(err.message);
+  console.log('error', err.message, err.stack);
+});
+let fail = false,
+  rev = 0;
+function reply(req, oa) {
+  const body = req.postDataJSON();
+  const schema = oa ? body.response_format.json_schema.schema : body.format;
+  const props = schema.properties;
+  const prompt = body.messages[1].content;
+  logs.push({ prompt, schema, system: body.messages[0].content });
+  const frage = {
+    feld: 'zielgruppe',
+    frage: 'Wer findet den Empfang besonders schwer?',
+    vorschlaege: ['Gäste ohne Ortskenntnis', 'Externe Lieferanten']
+  };
+  if (props.ort) return { ort: 'Bremen', personen: oa ? '1' : '12', frage: 'Wann treffen wir uns?' };
+  if (props.ideen)
+    return {
+      ideen: ['Besucher mit Licht leiten', 'Wegmarken setzen', 'Gäste persönlich begleiten'].map((idee) => ({
+        titel: idee,
+        idee,
+        versuch: 'Test im Foyer'
+      }))
+    };
+  if (props.phasen)
+    return {
+      titel: 'Ankommen im Foyer',
+      projekttyp: 'Besucherführung',
+      kategorie: 'sonstiges',
+      komplexitaet: 'quick',
+      begruendung: 'Eingang verbessern',
+      phasen: [
+        {
+          id: 'ausgang',
+          titel: 'Ausgangslage',
+          felder: ['problem', 'ziel', 'zielgruppe', 'budget', 'ort'].map((id, i) => ({
+            id,
+            label: ['Anlass', 'Ziel', 'Zielgruppe', 'Budget', 'Ort'][i],
+            beschreibung: 'Was siehst du beim Betreten?',
+            kern: i < 3
+          }))
+        }
+      ],
+      vorbefuellt: [{ feld: 'problem', wert: 'Besucher finden den Empfang nicht', status: 'bestaetigt' }],
+      erste_frage: frage
+    };
+  if (props.zeilen)
+    return {
+      zusammenfassung: 'Sichtlinie prüfen.',
+      annahmen: [],
+      schaerfungsfragen: [],
+      zeilen: ['Eingang', 'Flur'].map((a) => ({ a, b: 'Kein Schild', c: 'Leitsystem erproben' }))
+    };
+  if (props.strategien) {
+    rev++;
+    return {
+      titel: 'Besucherführung ' + rev,
+      kurzbeschreibung: 'Gäste erkennen die Anmeldung am Eingang.',
+      ziel_in_einem_satz: 'Orientierung beim ersten Besuch.',
+      zielgruppe_kurz: 'Gäste',
+      kernbotschaft: 'Ein klarer Weg.',
+      erfolg_messbar: 'Weniger Rückfragen',
+      strategien: ['Sichtachse', 'Lichtspur'].map((name) => ({
+        name,
+        idee: 'Weg markieren',
+        umsetzung: ['Aufstellen', 'Budget planen'],
+        staerke: 'Einfach',
+        risiko: 'Unauffällig'
+      })),
+      empfehlung: { strategie: 'Lichtspur', begruendung: 'Leicht zu erkennen' },
+      naechste_schritte: [
+        { schritt: 'Testlauf', detail: 'Mit Besuchern prüfen' },
+        { schritt: 'Kosten ermitteln', detail: 'Preis ermitteln' }
+      ],
+      risiken: [],
+      offene_fragen: ['Budget?'],
+      leitfarbe: '#5544DD',
+      schlagworte: ['Eingang']
+    };
+  }
+  if (fail) {
+    fail = false;
+    return { foo: 'falsch' };
+  }
+  return {
+    ...(props.updates
+      ? {
+          updates: [{ feld: 'zielgruppe', wert: 'Gäste ohne Ortskenntnis', status: 'bestaetigt' }],
+          antwort_vage: false
+        }
+      : {}),
+    ...(props.naechste_frage
+      ? {
+          naechste_frage: { feld: 'budget', frage: 'Welche Kosten?', vorschlaege: [] },
+          impuls: { art: 'Idee', text: 'Lass einen Gast den Weg laut beschreiben.' },
+          ablauf_aenderungen: []
+        }
+      : {})
+  };
+}
+await page.route('**/*', async (r) => {
+  const req = r.request(),
+    url = new URL(req.url()),
+    p = url.pathname;
+  if (url.hostname === 'localhost') {
+    if (url.port === '9999') return r.abort();
+    const oa = p.startsWith('/v1');
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,POST,OPTIONS',
+      'access-control-allow-headers': '*'
+    };
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 200, headers });
+    if (p === '/api/tags' || p === '/v1/models')
+      return r.fulfill({
+        headers,
+        json: oa
+          ? { data: [{ id: 'mlx-test' }, { id: 'zweites-mlx' }] }
+          : { models: [{ name: 'antwort-test' }, { name: 'zweites-modell' }] }
+      });
+    if (p.endsWith('chat') || p.endsWith('completions')) {
+      const content = JSON.stringify(reply(req, oa));
+      return r.fulfill({
+        headers,
+        contentType: oa ? 'text/event-stream' : 'application/x-ndjson',
+        body: oa
+          ? 'data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n'
+          : JSON.stringify({ message: { content }, done: true }) + '\n'
+      });
+    }
+    return r.fulfill({ headers, json: {} });
+  }
+  if (!['test.local', 'mlx.local'].includes(url.hostname)) return r.abort();
+  if (p === '/design-systems/')
+    return r.fulfill({
+      json: [
+        { name: 'demo-corporate', type: 'directory' },
+        { name: 'demo-hell', type: 'directory' }
+      ]
+    });
+  let file = '.' + (p.endsWith('/') ? p + 'index.html' : p);
+  const c = {
+    html: 'text/html',
+    js: 'application/javascript',
+    css: 'text/css',
+    json: 'application/json',
+    svg: 'image/svg+xml',
+    md: 'text/plain'
+  };
+  try {
+    return await r.fulfill({
+      body: await fs.readFile(file),
+      contentType: c[file.split('.').at(-1)] || 'application/octet-stream'
+    });
+  } catch {
+    return r.fulfill({ status: 404 });
+  }
+});
+const url = 'http://test.local/';
+const click = (s) => page.locator(s).first().click();
+const idle = () => page.waitForFunction(() => !ui.busy);
+const snap = async (n) => {
+  const [width, content, error] = await page.evaluate(() => [
+    innerWidth,
+    document.documentElement.scrollWidth,
+    ui.error
+  ]);
+  assert.equal(error, null, n);
+  assert(content <= width, n + ' ragt über die Ansicht hinaus');
+  if (process.env.KOMPASS_BILDER) await page.screenshot({ path: process.env.KOMPASS_BILDER + '/' + n + '.png' });
+};
+try {
+  await page.goto(url + 'tests/');
+  await page.waitForFunction(() => window.__tests, null, { timeout: 30000 });
+  console.log(await page.locator('#summe').innerText());
+  assert.deepEqual(await page.locator('.nein').allInnerTexts(), []);
+  for (const mlx of [false, true]) {
+    await page.goto(mlx ? 'http://mlx.local/' : url);
+    await page.waitForSelector('#direktModell:enabled');
+    if (mlx) {
+      await click('#connPill');
+      await click('[data-prov=mlx]');
+      await page.waitForSelector('#model option', { state: 'attached' });
+      await click('#modellOK');
+    }
+    await page.selectOption('#direktModell', mlx ? 'zweites-mlx' : 'zweites-modell');
+    assert.equal(await page.evaluate(() => S.model), mlx ? 'zweites-mlx' : 'zweites-modell');
+    await page.selectOption('#direktModell', mlx ? 'mlx-test' : 'antwort-test');
+    await page.selectOption('#kreativgrad', '4');
+    await page.fill('#desc', 'Besucher finden den Empfang nicht.');
+    await snap('start');
+    await click('[data-st=ideen]');
+    await click('[data-st=idee]');
+    await click('#go');
+    await idle();
+    await page.waitForSelector('#answer');
+    await snap('gespraech');
+    await page.fill('#answer', 'Gäste ohne Ortskenntnis');
+    await click('#connPill');
+    await snap('modellauswahl');
+    await page.fill('#host', 'http://localhost:9999');
+    await click('#recheck');
+    await page.waitForSelector('.conn-help');
+    await click('#modellAbbruch');
+    assert.equal(await page.inputValue('#answer'), 'Gäste ohne Ortskenntnis');
+    assert(!(await page.evaluate(() => S.host.includes('9999'))));
+    await click('#connPill');
+    const vorher = await page.inputValue('#model'),
+      wechsel = mlx ? 'zweites-mlx' : 'zweites-modell';
+    await page.selectOption('#model', wechsel);
+    await click('#modellOK');
+    assert.equal(await page.inputValue('#answer'), 'Gäste ohne Ortskenntnis');
+    assert.equal(await page.evaluate(() => S.model), wechsel);
+    await click('#connPill');
+    await page.selectOption('#model', vorher);
+    await click('#modellOK');
+    await click('[data-wert=aus]');
+    await click('[data-st=seite][data-id=methoden]');
+    await click('[data-mod=journey]');
+    await idle();
+    await page.waitForSelector('.method-table');
+    await click('[data-act=closemod]');
+    assert.equal(await page.inputValue('#answer'), 'Gäste ohne Ortskenntnis');
+    await page.selectOption('#rolle', 'kritik');
+    fail = true;
+    await click('[data-act=send]');
+    await idle();
+    await snap('antwort');
+    assert.equal(await page.evaluate(() => S.aktuell.feld), 'ziel');
+    assert.equal(await page.evaluate(() => S.verlauf.length), 1);
+    assert.equal(await page.evaluate(() => modellProfil().kurz), mlx);
+    assert(logs.at(-1).system.includes('Experimentell'));
+    await click('[data-st=impuls]');
+    await click('[data-act=result]');
+    await idle();
+    await page.waitForSelector('.hero');
+    await snap('konzept');
+    await click('[data-st=wahl]');
+    await click('[data-check=s0]');
+    await click('[data-st=weiter]');
+    await page.fill('#notiz', 'Der Empfang bleibt verdeckt.');
+    await click('[data-st=anpassen]');
+    await idle();
+    assert(logs.at(-1).prompt.includes('Der Empfang bleibt verdeckt.'));
+    assert(logs.at(-1).system.includes('Kritiker'));
+    assert(logs.at(-1).prompt.includes('Gewählte Strategie „Sichtachse“'));
+    assert.equal(await page.evaluate(() => S.ergebnis.naechste_schritte.length), 1);
+    await click('#saveBtn');
+    await page.waitForFunction(() => ui.projekte?.length);
+    await page.reload();
+    await page.waitForSelector('.hero');
+    assert(
+      await page.evaluate(() => S.staende.length === 1 && S.check.s0 && S.notizen.length === 3 && S.budget === 'aus')
+    );
+    await click('.weiter > details:last-child > summary');
+    await click('[data-st=stand]');
+    assert(
+      await page.evaluate(() => S.ergebnis.titel.endsWith(String(Number(S.staende[0].ergebnis.titel.at(-1)) - 1)))
+    );
+    await page.setViewportSize({ width: 390, height: 870 });
+    await snap('mobilErgebnis');
+    await click('[data-act=back]');
+    await snap('mobil');
+    await click('[data-sprung=methoden]');
+    assert.equal(await page.evaluate(()=>ui.seite),'methoden');
+    await click('[data-sprung=gespraech]');
+    await click('#connPill');
+    await snap('mobilmodell');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1350, height: 940 });
+    await click('#praesBtn');
+    await page.waitForSelector('#pr-desc');
+    await page.fill('#pr-desc', 'Ein Textentwurf');
+    await click('#connPill');
+    await page.selectOption('#model', wechsel);
+    await click('#modellOK');
+    assert.equal(await page.inputValue('#pr-desc'), 'Ein Textentwurf');
+    await click('#bildBtn');
+    await page.waitForSelector('[data-bdf=vlm]', { state: 'attached' });
+    await click('#connPill');
+    await page.selectOption('#model', vorher);
+    await click('#modellOK');
+    assert.equal(await page.evaluate(() => S.model), vorher);
+    console.log(mlx ? 'MLX-Simulation bestanden' : 'Ollama-Simulation bestanden');
+  }
+  assert.equal(errors.length, 0);
+} catch (e) {
+  console.error(e);
+  console.log((await page.locator('body').innerText()).slice(0, 1500));
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}
