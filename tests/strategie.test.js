@@ -109,3 +109,69 @@ test('Strategie: neueste Beobachtung geht auch bei vielen Entscheidungen mit', (
   gleich(daten.notizen[0], ['Beobachtung', 'Empfang verdeckt']);
   assert(daten.auswahl);
 });
+
+import '../strategie/fragen.js';
+const fragen = globalThis.InterviewFragen;
+const beteiligte = () => ({
+  id: 'stakeholder',
+  label: 'Stakeholder',
+  beschreibung: 'Wer entscheidet, wer liefert Inhalte, wer blockiert?',
+  wert: ''
+});
+const lieferant = 'Die Friedhofsverwaltung liefert die Inhalte';
+const vorher = 'Kannst du für „Stakeholder“ eine konkrete Situation beschreiben?';
+
+test('Interview: unklare Nachfrage und Sammelfrage werden auf die fehlende Freigabe eingegrenzt', () => {
+  const f = beteiligte(),
+    s = neu([f]);
+  assert(!fragen.klar(vorher) && !fragen.klar(f.beschreibung));
+  gleich(fragen.ersatz(s, f).frage, 'Wer hat bei diesem Projekt das letzte Wort?');
+  for (const nf of [
+    { feld: 'ziel', frage: 'Was ist das Ziel?' },
+    { feld: f.id, frage: 'Wer liefert die Inhalte?' },
+    { feld: f.id, frage: vorher }
+  ]) {
+    const q = fragen.nachfrage(s, f, { feld: f.id }, lieferant, nf);
+    gleich(q.frage, 'Wer gibt die Inhalte vor der Veröffentlichung frei?');
+    assert(!q.frage.includes('Stakeholder'));
+  }
+});
+test('Interview: eine gezielte Nachfrage des Modells bleibt erhalten, eine zweite entfällt', () => {
+  const f = beteiligte(),
+    s = neu([f]),
+    q = { feld: f.id, frage: 'Wer prüft die Texte auf fachliche Fehler?', vorschlaege: [] };
+  gleich(fragen.nachfrage(s, f, { feld: f.id }, lieferant, q), q);
+  gleich(fragen.nachfrage(s, f, { feld: f.id, nachfrage: true }, lieferant, q), null);
+  gleich(fragen.nachfrage(s, f, { feld: f.id }, lieferant + ' und die Leitung entscheidet.', {}), null);
+});
+test('Interview: Erklärungswünsche von Projektantworten unterscheiden', () => {
+  for (const t of [
+    'Nein, was meinst du?',
+    'Was genau meinst du damit?',
+    'Ich verstehe die Frage nicht.',
+    'Kannst du das bitte erklären?'
+  ])
+    assert(fragen.hilfe.test(t), t);
+  for (const t of [
+    'Nein',
+    'Ich verstehe die Auswertung nicht.',
+    'Was meinst du mit dem Projekt? Wir planen eine Website.'
+  ])
+    assert(!fragen.hilfe.test(t));
+});
+test('Interview: alte Rückfrage behält Teilantwort und echte Entwürfe', () => {
+  const f = beteiligte(),
+    s = neu([f]);
+  s.aktuell = { feld: f.id, frage: vorher, nachfrage: true, vorschlaege: [] };
+  s.verlauf = [{ feld: f.id, antwort: lieferant }];
+  s.entwuerfe = { stakeholder: 'Die Leiterin' };
+  fragen.reparieren(s);
+  gleich(s.aktuell.teil, lieferant);
+  gleich(f.wert, lieferant);
+  gleich(s.entwuerfe.stakeholder, 'Die Leiterin');
+  assert(fragen.erklaerung(s, f, s.aktuell).text.includes('wer die Inhalte liefert'));
+});
+test('Interview: unbekannte Themen behalten die erste Einzelfrage', () => {
+  const f = { id: 'transport', label: 'Transport', beschreibung: 'Wo steht der Anhänger, wer fährt ihn?' };
+  gleich(fragen.ersatz(neu([f]), f).frage, 'Wo steht der Anhänger?');
+});

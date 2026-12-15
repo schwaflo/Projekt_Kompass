@@ -88,10 +88,10 @@ async function interviewRunde(cur, antwort, annahme) {
 Letzte Fragen und Antworten: ${JSON.stringify(verlauf)}
 Aktuell (${cur.feld}): ${cur.frage}
 Antwort: ${antwort}`;
-  const eintragen = `updates: Übernimm ausdrücklich genannte Informationen als wörtliche Ausschnitte in die passenden Felder. Bewahre Zahlen, Orte und Namen. Fixierte Felder nicht ändern.
-${annahme ? 'Schlage für das aktuelle Feld eine begründete Annahme vor, keine erfundenen Fakten. antwort_vage=false.' : 'antwort_vage nur dann true, wenn für die nächste Entscheidung eine Konkretisierung unverzichtbar ist.'}`;
-  const fragen = `Stelle unter naechste_frage genau eine kurze, konkrete Frage zum wichtigsten offenen Feld. Greife ein Detail aus der letzten Antwort auf. Wähle die vorhandene Feld-ID. Bereits Geklärtes auslassen. Bei vager Antwort höchstens einmal zum selben Punkt nachhaken. Gib 2–3 unterschiedliche kurze Antwortbeispiele. Gibt es nichts mehr zu klären, lasse feld und frage leer.
-Optional impuls mit art und text: ein präziser nächster Schritt, eine Idee oder ein Einwand, maximal zwei Sätze. Keine Floskeln. Bei fehlendem Mehrwert leer lassen.`;
+  const eintragen = `updates: Übernimm auch konkrete Teilantworten als wörtliche Ausschnitte in die passenden Felder. Bewahre Zahlen, Orte und Namen. Fixierte Felder nicht ändern.
+${annahme ? 'Schlage für das aktuelle Feld eine begründete Annahme vor, keine erfundenen Fakten. antwort_vage=false.' : 'antwort_vage nur dann true, wenn eine bestimmte Angabe für die nächste Entscheidung fehlt. Wenn true, frage in naechste_frage mit derselben Feld-ID gezielt nur nach dieser Lücke. Eine genannte Zuständigkeit ist bereits eine konkrete Antwort.'}`;
+  const fragen = `Stelle unter naechste_frage genau eine kurze, konkrete Frage zum wichtigsten offenen Feld. Alltagssprache, nur ein Gedanke, keine Fachwörter oder Sammelfragen. Greife ein Detail aus der letzten Antwort auf. Frage niemals pauschal nach einer konkreten Situation zu einem Feldnamen. Beispiel: Wenn die Lieferung der Inhalte bereits geklärt ist und noch die Freigabe fehlt, frage „Wer gibt die Inhalte vor der Veröffentlichung frei?“ Wähle die vorhandene Feld-ID. Bereits Geklärtes auslassen. Bei vager Antwort höchstens einmal zum selben Punkt nachhaken. Gib 2–3 unterschiedliche kurze Antwortbeispiele. Gibt es nichts mehr zu klären, lasse feld und frage leer.
+Bei antwort_vage=true bleibe beim selben Feld und lasse den Impuls weg. Optional impuls mit art und text: ein präziser nächster Schritt, eine Idee oder ein Einwand, maximal zwei Sätze. Keine Floskeln. Bei fehlendem Mehrwert leer lassen.`;
   if (kurz) {
     const { updates, antwort_vage, naechste_frage, impuls } = TURN_SCHEMA.properties;
     const a = await strategieFrage(
@@ -202,4 +202,42 @@ function schrittGrenzen(r) {
   r.naechste_schritte = r.naechste_schritte.filter((x) => !Strategie.kosten.test(x.schritt + ' ' + x.detail));
   r.risiken = r.risiken.filter((x) => !Strategie.kosten.test(x));
   for (const st of r.strategien) if (st.umsetzung) st.umsetzung = st.umsetzung.filter((x) => !Strategie.kosten.test(x));
+}
+
+function frageErklaerung(f, q) {
+  const hilfe = q.erklaerung || InterviewFragen.erklaerung(S, f, q);
+  if (!hilfe) return '';
+  return `<div class="impuls small" role="status">${esc(hilfe.text)}
+    ${hilfe.beispiel ? `<div><b>Beispielantwort</b> · ${esc(hilfe.beispiel)}</div>` : ''}</div>`;
+}
+
+function erklaereFrage(eingetippt) {
+  const q = S.aktuell,
+    f = q && findField(q.feld);
+  if (!f || ui.busy) return;
+  if (eingetippt) delete S.entwuerfe?.[q.feld];
+  if (q.hilfe && !eingetippt) {
+    q.hilfe = false;
+  } else if (q.erklaerung || InterviewFragen.erklaerung(S, f, q)) {
+    q.hilfe = true;
+  } else {
+    return run('Die Frage wird erklärt …', async () => {
+      const antwort = await strategieFrage(
+        `Erkläre genau diese Frage in einem einfachen Satz: ${q.frage}
+Projekt: ${strategieAkte(true)}
+Schreibe in text, welche eine Angabe gebraucht wird und warum. Vermeide Fachbegriffe. Gib unter beispiel eine kurze, ausdrücklich hypothetische Beispielantwort. Die Person hat noch keine Antwort gegeben. Keine neuen Fragen.`,
+        { type: 'object', properties: { text: S_STR, beispiel: S_STR }, required: ['text', 'beispiel'] },
+        'hilfe'
+      );
+      if (
+        !antwort.text.trim() ||
+        (Strategie.ohneBudget(S) && Strategie.kosten.test(antwort.text + ' ' + antwort.beispiel))
+      )
+        throw new Error('Das Modell konnte diese Frage nicht erklären. Du kannst sie überspringen.');
+      q.erklaerung = antwort;
+      q.hilfe = true;
+    });
+  }
+  save();
+  render();
 }

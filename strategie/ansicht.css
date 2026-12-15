@@ -139,3 +139,6 @@ html{scroll-padding-top:var(--kopfrand,82px)}
   .gespraech .begleitung{margin-bottom:10px}
   .dialogzeile{max-height:120px;overflow:auto}
 }
+.frageHilfe{display:block;margin:-10px 0 16px;font-size:.9rem}
+.frageHilfe+.impuls{background:var(--surface-2)}
+.frageHilfe+.impuls div{margin-top:6px}

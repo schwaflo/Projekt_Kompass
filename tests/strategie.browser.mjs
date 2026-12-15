@@ -275,7 +275,7 @@ try {
     await click('[data-act=back]');
     await snap('mobil');
     await click('[data-sprung=methoden]');
-    assert.equal(await page.evaluate(()=>ui.seite),'methoden');
+    assert.equal(await page.evaluate(() => ui.seite), 'methoden');
     await click('[data-sprung=gespraech]');
     await click('#connPill');
     await snap('mobilmodell');
@@ -294,6 +294,61 @@ try {
     await page.selectOption('#model', vorher);
     await click('#modellOK');
     assert.equal(await page.evaluate(() => S.model), vorher);
+    // Reproduziert das gespeicherte Interview aus dem gemeldeten Fall.
+    await page.evaluate(() => {
+      S = freshState(S);
+      const feld = 'stakeholder',
+        antwort = 'Die Friedhofsverwaltung liefert die Inhalte';
+      S.screen = 'interview';
+      S.titel = 'Website überarbeiten';
+      S.komplexitaet = 'quick';
+      S.phasen = [
+        {
+          id: 'planung',
+          titel: 'Planung',
+          felder: [
+            {
+              id: feld,
+              label: 'Stakeholder',
+              status: 'leer',
+              wert: '',
+              beschreibung: 'Wer entscheidet, wer liefert Inhalte, wer blockiert?'
+            }
+          ]
+        }
+      ];
+      S.aktuell = {
+        feld,
+        frage: 'Kannst du für „Stakeholder“ eine konkrete Situation beschreiben?',
+        nachfrage: true,
+        vorschlaege: []
+      };
+      S.verlauf = [{ feld, antwort, frage: 'Wer entscheidet, wer liefert Inhalte, wer blockiert?' }];
+      save();
+    });
+    await page.reload();
+    await page.waitForSelector('#answer');
+    assert.equal(await page.innerText('.question'), 'Wer gibt die Inhalte vor der Veröffentlichung frei?');
+    const anzahl = logs.length;
+    await page.fill('#answer', 'Nein, was meinst du?');
+    await click('[data-act=send]');
+    await page.waitForSelector('.frageHilfe[aria-expanded=true]');
+    assert.equal(logs.length, anzahl);
+    assert.equal(await page.evaluate(() => S.verlauf.length), 1);
+    await snap('erklaerung');
+    await page.fill('#answer', 'Die Leitung gibt die Texte frei.');
+    await click('.frageHilfe');
+    assert.equal(await page.inputValue('#answer'), 'Die Leitung gibt die Texte frei.');
+    if (mlx) await click('[data-act=skip]');
+    else {
+      await click('[data-act=send]');
+      await idle();
+    }
+    assert.equal(
+      await page.evaluate(() => activeFields()[0].wert),
+      'Die Friedhofsverwaltung liefert die Inhalte' + (mlx ? '' : '\nDie Leitung gibt die Texte frei.')
+    );
+    assert.equal(await page.evaluate(() => S.aktuell), null);
     console.log(mlx ? 'MLX-Simulation bestanden' : 'Ollama-Simulation bestanden');
   }
   assert.equal(errors.length, 0);

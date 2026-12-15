@@ -1168,6 +1168,7 @@ code.cmd{display:block;font-size:.76rem;background:var(--surface);border:1px sol
 <dialog id="modellDialog" aria-labelledby="modellTitel"></dialog>
 <script src="strategie/kern.js"></script>
 <script src="strategie/methoden.js"></script>
+<script src="strategie/fragen.js"></script>
 <script src="strategie/agent.js"></script>
 <script src="strategie/ansicht.js"></script>
 <script src="strategie/modelle.js"></script>
@@ -1191,7 +1192,7 @@ const METHODEN = `METHODENBIBLIOTHEK (wähle passend zum Projekt aus, übersetze
 - Problemdefinition: Welches Problem wird gelöst, für wen, warum jetzt?
 - Ziel & Erfolgskriterien: Woran erkennt man Erfolg? Wann ist man zufrieden, nicht nur fertig?
 - Zielgruppe / Persona: Wer genau? Situation, Bedürfnisse, Einwände, wo erreicht man sie?
-- Stakeholder: Wer entscheidet, wer liefert zu, wer kann blockieren?
+- Beteiligte: Wer darf das Ergebnis freigeben? Zuständigkeiten nur bei Bedarf einzeln klären.
 - Ist-Analyse / Bestand: Was gibt es schon, was funktioniert, was nicht? (nur bei Überarbeitungen)
 - Wettbewerb / Umfeld: Wie machen es andere, wie hebt man sich ab?
 - SWOT / Risiken: Stärken, Schwächen, Chancen, Risiken, Annahmen mit größtem Risiko
@@ -1327,6 +1328,7 @@ function freshState(keep = {}) {
   });
 }
 let S = Strategie.init(load() || freshState());
+InterviewFragen.reparieren(S);
 S.module = S.module || {};
 let ui = { busy: false, busyText: '', error: null, retry: null, editing: null, models: [], conn: 'unknown', live: null, calls: [], lastCall: null, inspector: false };
 
@@ -1356,8 +1358,7 @@ function makeField(raw, phaseId) {
   return { id: uniqueId(raw.id || raw.label), label: raw.label || raw.id, beschreibung: raw.beschreibung || '', kern: !!raw.kern, wert: '', status: 'leer', gesperrt: false, skipped: false, phase: phaseId };
 }
 function genericQuestion(f) {
-  const beschreibung = Strategie.ohneBudget(S) && Strategie.kosten.test(f.beschreibung) ? '' : f.beschreibung;
-  return { feld: f.id, frage: beschreibung ? `${f.label}: ${beschreibung}` : `Was weißt du schon zu „${f.label}“?`, vorschlaege: [], nachfrage: false, verschoben: false };
+  return InterviewFragen.ersatz(S,f);
 }
 
 /* ---------- Ollama ---------- */
@@ -1396,6 +1397,7 @@ const RF_STUFEN = ['json_schema', 'json_object', 'keins'];
 
 /* Was die einzelnen KI-Aufrufe tun, und wie lang ihre Antwort ungefähr wird (für die geschätzte Fortschrittsanzeige) */
 const KIND = {
+  hilfe: { name:'Frage einfach erklären', expect:150 },
   probe: { name:'Modell mit einem kurzen Beispiel prüfen', expect:80 },
   extrakt: { name:'Angaben aus der Antwort übernehmen', expect:300 },
   ideen: { name:'Projektideen entwickeln', expect:500 },
@@ -1416,7 +1418,7 @@ const KIND = {
 };
 const now = () => performance.now();
 /* Obergrenze für die Antwortlänge (Tokens), damit Ollama in jedem Fall stoppt */
-const TOK = { probe:220, extrakt:650, ideen:950, plan: 2500, turn: 1200, expand: 1000, result: 3600, design: 3200, praes_briefing: 1200, praes_system: 400, praes_outline: 3000, praes_folie: 1400, praes_bild: 400, praes_layout: 700, praes_richtlinien: 1800, praes_material: 1200, praes_material_bild: 500, praes_material_text: 1400 };
+const TOK = { hilfe:350, probe:220, extrakt:650, ideen:950, plan: 2500, turn: 1200, expand: 1000, result: 3600, design: 3200, praes_briefing: 1200, praes_system: 400, praes_outline: 3000, praes_folie: 1400, praes_bild: 400, praes_layout: 700, praes_richtlinien: 1800, praes_material: 1200, praes_material_bild: 500, praes_material_text: 1400 };
 const tokLimit = (kind, think) => (TOK[kind] || 3000) + (think === false ? 0 : 3000);
 /* JSON auch dann finden, wenn das Modell Text oder Codeblöcke drumherum schreibt */
 function parseJSONLoose(t) {
@@ -1744,7 +1746,7 @@ AUFGABE: Plane die Analyse für dieses Projekt.
 - Komplexität: quick = 6–8 Felder in 2–3 Phasen; standard = 10–15 Felder in 3–5 Phasen; deep = 16–24 Felder in 4–6 Phasen.${k === 'auto' ? ' Wähle die passende und begründe kurz.' : ' Halte dich an die gewählte Komplexität.'}
 - Wähle aus der Methodenbibliothek nur, was für DIESES Projekt relevant ist. Phasen in sinnvoller Reihenfolge (vom Warum zum Wie).
 - Pflicht: Felder mit den IDs "problem", "ziel" und "zielgruppe" müssen enthalten sein (kern: true). Weitere Kernfelder sparsam.
-- Jedes Feld: kurzes Label, Beschreibung = eine direkt verwendbare Frage für dieses Projekt. Budget immer als separates optionales Feld. Frage nur nach entscheidungsrelevanten Lücken.
+- Jedes Feld: kurzes Label, Beschreibung = eine direkt verwendbare Frage in Alltagssprache zu genau einem Aspekt dieses Projekts. Keine Sammelfragen, keine Feldnamen im Fragetext, keine Fachbegriffe wie Stakeholder. Beispiele nur unter vorschlaege. Budget immer als separates optionales Feld. Frage nur nach entscheidungsrelevanten Lücken.
 - vorbefuellt: Informationen, die bereits in der Beschreibung stehen, direkt und konkret eintragen (status "bestaetigt"). Nichts erfinden, keine Meta-Sätze.
 - erste_frage: die wichtigste noch offene Frage, mit 2–4 projektspezifischen Antwortvorschlägen.`;
     const res = await strategieFrage(prompt, PLAN_SCHEMA, 'plan', METHODEN + '\n' + VORLAGEN);
@@ -1768,7 +1770,7 @@ AUFGABE: Plane die Analyse für dieses Projekt.
     S.verlauf = []; S.log = []; S.vorschlaege = []; S.ergebnis = null;
     addLog(`Ablauf geplant: ${S.typ}, ${KOMPLEX[S.komplexitaet].name}`, S.begruendung);
     const q = res.erste_frage, f = q && findField(q.feld);
-    S.aktuell = f && isOpen(f) && Strategie.frageOK(S,q) ? { feld: f.id, frage: q.frage, vorschlaege: q.vorschlaege || [], nachfrage: false, verschoben: false } : nextFallback();
+    S.aktuell = f && isOpen(f) && InterviewFragen.passt(S,q) ? { feld: f.id, frage: q.frage, vorschlaege: q.vorschlaege || [], nachfrage: false, verschoben: false } : nextFallback();
     S.screen = 'interview';
     window.scrollTo({top:0});
   });
@@ -1778,15 +1780,14 @@ function nextFallback() {
   const offen = openFields();
   const f = offen.find(x => x.kern) || offen[0];
   if (!f) return null;
-  const q = genericQuestion(f);
-  if (!Strategie.frageOK(S,q)) q.frage = `Was ist bei „${f.label}“ für dein Vorhaben entscheidend?`;
-  return q;
+  return genericQuestion(f);
 }
 
 /* ---------- Schritt 2: Interview-Runde ---------- */
 function submitAnswer(answerText, annahme = false) {
   const antwort = (answerText ?? $('#answer').value).trim();
   if (ui.busy || !antwort || !S.aktuell) return;
+  if (!annahme && InterviewFragen.hilfe.test(antwort)) return erklaereFrage(true);
   if (!S.model || ui.conn==='fehlt') return modellDialog();
   const cur = S.aktuell;
   ui.notice = null;
@@ -1801,18 +1802,25 @@ function submitAnswer(answerText, annahme = false) {
 function applyTurn(res, cur, antwort, annahme = false) {
   const curField = findField(cur.feld);
   const vage = !annahme && res.antwort_vage;
-  const nachhaken = vage && !cur.nachfrage && !curField?.gesperrt;
+  const nachfrage = vage && InterviewFragen.nachfrage(S,curField,cur,antwort,res.naechste_frage);
+  if (nachfrage) {
+    nachfrage.nachfrage = true;
+    InterviewFragen.teilMerken(curField,nachfrage,antwort);
+  }
   for (const u of res.updates || []) {
     const f = findField(u.feld);
-    if (vage && f === curField) continue;
+    if ((vage || cur.teil) && f === curField) continue;
     if (Strategie.update(S,f,u,antwort,f===curField,annahme) && f!==curField)
       addLog(`„${f.label}“ ergänzt`, f.status === 'annahme' ? 'Bitte prüfen' : 'Aus deiner Antwort übernommen');
   }
-  if (curField && !nachhaken && isOpen(curField) && !curField.gesperrt) {
+  if (cur.teil && curField && !curField.gesperrt && curField.wert===cur.teil && !annahme) {
+    curField.wert = [cur.teil,antwort].join('\n');
+    curField.status = 'bestaetigt';
+  } else if (curField && !nachfrage && isOpen(curField) && !curField.gesperrt) {
     curField.wert = annahme ? 'Annahme noch zu prüfen' : antwort;
-    curField.status = annahme || vage ? 'annahme' : 'bestaetigt';
+    curField.status = annahme ? 'annahme' : 'bestaetigt';
   }
-  Strategie.vorschlag(S,res.impuls);
+  if (!nachfrage) Strategie.vorschlag(S,res.impuls);
 
   // 2. Ablaufänderungen
   let override = null;
@@ -1860,13 +1868,13 @@ function applyTurn(res, cur, antwort, annahme = false) {
 
   // 3. Nächste Frage
   const nf = res.naechste_frage || {};
-  const target = nachhaken ? cur.feld : override || nf.feld;
+  const target = override || nf.feld;
   const tf = findField(target);
-  if (nachhaken && (!Strategie.frageOK(S,nf) || nf.feld !== cur.feld)) {
-    S.aktuell = {feld:cur.feld,frage:`Kannst du für „${curField.label}“ eine konkrete Situation beschreiben?`,vorschlaege:[],nachfrage:true};
-  } else if (tf && Strategie.erlaubt(S,tf) && (isOpen(tf) || nachhaken)) {
-    S.aktuell = tf.id === nf.feld && Strategie.frageOK(S,nf)
-      ? {feld:tf.id, frage:nf.frage, vorschlaege:(nf.vorschlaege || []).filter(x => !Strategie.ohneBudget(S) || !Strategie.kosten.test(x)),nachfrage:nachhaken, verschoben:!!override}
+  if (nachfrage) {
+    S.aktuell = {...nachfrage, vorschlaege:(nachfrage.vorschlaege || []).filter(x => !Strategie.ohneBudget(S) || !Strategie.kosten.test(x))};
+  } else if (tf && isOpen(tf)) {
+    S.aktuell = tf.id === nf.feld && InterviewFragen.passt(S,nf)
+      ? {feld:tf.id, frage:nf.frage, vorschlaege:(nf.vorschlaege || []).filter(x => !Strategie.ohneBudget(S) || !Strategie.kosten.test(x)),nachfrage:false, verschoben:!!override}
       : genericQuestion(tf);
   } else S.aktuell = nextFallback();
 }
@@ -1925,7 +1933,8 @@ function confirmField(id) { const f = findField(id); if (!f) return; f.status = 
 function askNow(id) { const f = findField(id); if (!f || !Strategie.erlaubt(S,f)) return; if (f.gesperrt) { ui.seite='wissen'; return editField(id); } S.aktuell = genericQuestion(f); if (f.wert) S.aktuell.frage = `${f.label}: Passt das so, oder möchtest du etwas ändern? („${f.wert}“)`; save(); render(); }
 function skipCurrent() {
   const f = S.aktuell && findField(S.aktuell.feld); if (!f) return;
-  f.skipped = true; addLog(`„${f.label}“ übersprungen`, 'von dir'); S.aktuell = nextFallback(); save(); render();
+  if (S.aktuell.teil) addLog(`Nachfrage zu „${f.label}“ ausgelassen`, 'Bisherige Antwort bleibt erhalten');
+  else { f.skipped = true; addLog(`„${f.label}“ übersprungen`, 'von dir'); } S.aktuell = nextFallback(); save(); render();
 }
 function restoreField(id) { const f = findField(id); if (!f) return; f.skipped = false; addLog(`„${f.label}“ wieder aufgenommen`); if (!S.aktuell) S.aktuell = nextFallback(); save(); render(); }
 
@@ -2209,13 +2218,15 @@ function viewQuestion() {
       ${S.aktuell.verschoben ? '<span class="tag moved">vorgezogen</span>' : ''}
     </div>
     <p class="question">${esc(S.aktuell.frage)}</p>
+    <button class="linkbtn frageHilfe" data-act="erklaeren" aria-expanded="${!!S.aktuell.hilfe}">${S.aktuell.hilfe?'Erklärung ausblenden':'Frage erklären'}</button>
+    ${S.aktuell.hilfe ? frageErklaerung(f,S.aktuell) : ''}
     ${S.aktuell.vorschlaege.length ? `<div class="chips">${S.aktuell.vorschlaege.map((v, i) => `<button class="chip" data-chip="${i}">${esc(v)}</button>`).join('')}</div>` : ''}
     <label class="small muted" for="answer">Deine Antwort (Vorschlag anklicken, anpassen oder frei schreiben)</label>
     <textarea class="answer" id="answer" placeholder="Antwort eingeben …"></textarea>
     <div class="actions">
       <button class="btn primary" data-act="send">Antworten</button>
-      <button class="btn" data-act="unknown">Weiß ich nicht, nimm etwas an</button>
-      ${f ? '<button class="btn ghost" data-act="skip">Überspringen</button>' : ''}
+      ${S.aktuell.teil ? '' : '<button class="btn" data-act="unknown">Weiß ich nicht, nimm etwas an</button>'}
+      ${f ? `<button class="btn ghost" data-act="skip">${S.aktuell.teil?'Bisherige Antwort genügt':'Überspringen'}</button>` : ''}
       <span class="spacer"></span>
       <span class="kbd">⌘ + Enter sendet</span>
     </div>
@@ -2270,7 +2281,7 @@ function viewInterview() {
   <nav class="mobilsprung" aria-label="Analysebereiche"><button class="linkbtn" data-sprung="projektwissen">Projektwissen ↓</button><button class="linkbtn" data-sprung="methoden">Methoden ↓</button><button class="linkbtn" data-sprung="notizen">Einträge ↓</button></nav>
   <section class="work">
     <div class="gespraech" id="gespraech" tabindex="-1">${errorBox()}${viewProposals()}
-      ${begleitung()}${gespraech()}${!ui.busy?impulsAnzeige():''}${viewQuestion()}
+      ${begleitung()}${gespraech()}${!ui.busy && !S.aktuell?.nachfrage?impulsAnzeige():''}${viewQuestion()}
       ${!ui.busy && S.ergebnis && S.aktuell?'<div class="actions"><button class="linkbtn" data-act="showresult">Zum bisherigen Konzept</button></div>':''}
       ${ui.busy ? '' : statLine()}</div>
     ${viewSide()}
@@ -4093,6 +4104,7 @@ async function applySnapshot(rec) {
   for (const [id, url] of Object.entries(rec.assets || {})) { ui.assetURL[id] = url; try { await IDB.put(id, url); } catch {} }
   const keep = { host: S.host, model: S.model, think: S.think, provider: S.provider };
   S = Strategie.init(Object.assign(freshState(keep), rec.state, keep));
+  InterviewFragen.reparieren(S);
   S.module = S.module || {};
   ui.seite='wissen'; ui.editing=null;
   S.projektId = rec.id || S.projektId;
@@ -4569,6 +4581,7 @@ function bind() {
     if (d.check) { S.check = S.check || {}; S.check[d.check] = !S.check[d.check]; save(); return render(); }
     if (d.reject) return rejectProposal(d.reject);
     switch (d.act) {
+      case 'erklaeren': return erklaereFrage(false);
       case 'send': return submitAnswer();
       case 'unknown': return submitAnswer('Weiß ich nicht. Bitte triff eine begründete Annahme, die zu meinem Projekt passt.', true);
       case 'skip': return skipCurrent();

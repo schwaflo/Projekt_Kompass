@@ -156,16 +156,14 @@ globalThis.StrategieMethoden = (() => {
       if (!belege.length) continue;
       const t = belege.at(-1),
         i = t.search(regex);
+      const links = t
+        .slice(0, i)
+        .split(/[.!?\n]/)
+        .at(-1);
+      const rechts = t.slice(i).split(/[.!?\n]/)[0];
       const kontext =
-        t
-          .slice(0, i)
-          .split(/[.!?\n]/)
-          .at(-1)
-          .slice(-35) +
-        t
-          .slice(i)
-          .split(/[.!?\n]/)[0]
-          .slice(0, 55);
+        (links.length > 50 ? '… ' + links.slice(-50).replace(/^\S*\s/, '') : links) +
+        (rechts.length > 60 ? rechts.slice(0, 60).replace(/\s\S*$/, '') + '…' : rechts);
       treffer.push({ id, frage, kontext: kontext.trim(), gewicht: belege.length + (t === texte.at(-1) ? 1 : 0) });
     }
     return treffer.sort((a, b) => b.gewicht - a.gewicht).slice(0, 3);
