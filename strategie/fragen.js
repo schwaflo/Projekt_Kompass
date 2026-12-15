@@ -1,0 +1,164 @@
+/* Regeln für verständliche Fragen, auch wenn ein Modell keine passende Nachfrage liefert. */
+globalThis.InterviewFragen = (() => {
+  const hilfe =
+    /^(?:(?:nein|ähm|sorry|hä)[\s,.:!-]+)?(?:was (?:genau )?meinst du(?: (?:genau|damit|damit genau|mit der frage))?|was (?:heißt|bedeutet) das(?: genau)?|(?:ich )?verstehe? (?:ich )?(?:das |die frage )?nicht|ich verstehe (?:die frage|das) nicht|(?:kannst du )?(?:das |die frage )?(?:bitte )?(?:einfacher (?:sagen|formulieren)|anders formulieren|erklären)|wie ist das gemeint|frage unklar|hä)[\s?!.]*$/i;
+  const floskel =
+    /(?:eine konkrete situation beschreiben|was ist bei .+ für dein vorhaben entscheidend|was weißt du schon zu|kannst du (?:das|dies) (?:konkretisieren|genauer|näher)|kannst du (?:mir )?mehr (?:dazu|darüber) (?:sagen|erzählen)|was meinst du damit|was genau meinst du|was ist dir dabei wichtig)/i;
+  const rollen = /stakeholder|beteiligte|zuständigkeit|verantwortliche|entscheidungsträger|freigabe/i;
+  const freigabe =
+    /entscheidet|entscheidungsrecht|genehmigt|gibt .{0,80}frei\b|gibt .{0,40}freigabe|freigabe (?:macht|erteilt|durch|liegt|übernimmt)|letzte wort/i;
+  const lieferung = /liefert|stellt .{0,40}bereit|schreibt|erstellt|inhalte kommen|inhalte liefert/i;
+  const inhalte = /inhalte|texte|artikel|webseite|website|bilder|redaktion/i;
+  const thema = (f) => f.id + ' ' + f.label;
+  const istaussage = (a) =>
+    !!a &&
+    !hilfe.test(a.trim()) &&
+    !/^(?:alle|egal|irgendwie|weiß ich nicht|keine ahnung|keine angabe|unklar|noch offen)[.!\s]*$/i.test(a.trim());
+  function klar(t) {
+    return (
+      typeof t === 'string' &&
+      !floskel.test(t) &&
+      !/\bstakeholder\b/i.test(t) &&
+      /^[^?]+\?$/.test(t.trim()) &&
+      !/(?:,|\bund\b|\bsowie\b)\s*(?:wer|wem|wen|was|wann|wo|wie|warum|welche\w*|woran|womit|wieviel)\b/i.test(t)
+    );
+  }
+  function passt(s, q) {
+    return klar(q?.frage) && Strategie.frageOK(s, q);
+  }
+  function bereich(s, f, antwort = '') {
+    const feld = thema(f);
+    if (rollen.test(feld)) {
+      if (inhalte.test(antwort) && lieferung.test(antwort) && !freigabe.test(antwort)) {
+        return [
+          'Wer gibt die Inhalte vor der Veröffentlichung frei?',
+          'Du hast schon gesagt, wer die Inhalte liefert. Jetzt geht es darum, wer am Ende Ja oder Nein sagen darf.',
+          'Die Leitung prüft die Texte und gibt sie frei.'
+        ];
+      }
+      if (freigabe.test(antwort)) {
+        if (lieferung.test(antwort)) return null;
+        return [
+          'Wer übernimmt die praktische Umsetzung?',
+          'Die Entscheidung ist geklärt. Hier geht es um die Person oder das Team, das die Arbeit übernimmt.',
+          'Unser Team übernimmt die Umsetzung.'
+        ];
+      }
+      return [
+        'Wer hat bei diesem Projekt das letzte Wort?',
+        'Gesucht ist die Person oder Stelle, die am Ende über das Ergebnis entscheidet. Eine Rolle genügt.',
+        'Die Leitung gibt das Ergebnis frei.'
+      ];
+    }
+    const regeln = [
+      [
+        /zielgruppe|adressat|publikum|nutzende/i,
+        'Wem soll das Projekt zuerst helfen?',
+        'Nenne eine Gruppe, für die sich etwas verbessern soll.',
+        'Menschen, die zum ersten Mal zu uns kommen.'
+      ],
+      [
+        /erfolg|messung|kennzahl/i,
+        'Woran würdest du merken, dass das Projekt funktioniert?',
+        'Eine beobachtbare Veränderung reicht. Du brauchst noch keine Messwerte.',
+        'Es gibt weniger Rückfragen.'
+      ],
+      [
+        /problem|anlass|hürde|ausgangslage/i,
+        'Was klappt heute noch nicht so, wie du es dir wünschst?',
+        'Beschreibe eine Schwierigkeit aus dem Alltag. Die Lösung kann offenbleiben.',
+        'Wichtige Informationen sind schwer zu finden.'
+      ],
+      [
+        /budget|kosten|finanzierung/i,
+        'Wie viel Geld darf das Projekt höchstens kosten?',
+        'Eine grobe Grenze reicht. Du kannst diese Frage auch auslassen.',
+        'Die Obergrenze ist noch offen.'
+      ],
+      [
+        /termin|zeitplan|deadline|frist/i,
+        'Bis wann brauchst du das erste nutzbare Ergebnis?',
+        'Nenne einen Zeitpunkt oder einen Anlass, an dem das Ergebnis gebraucht wird.',
+        'Vor dem nächsten Teamtreffen.'
+      ],
+      [
+        /umfang|scope|abgrenzung/i,
+        'Was muss bei der ersten Version unbedingt dabei sein?',
+        'Wähle die eine Sache, ohne die das Ergebnis unbrauchbar wäre.',
+        'Die wichtigsten Informationen müssen direkt sichtbar sein.'
+      ],
+      [
+        /inhalt|redaktion/i,
+        'Welche Information darf auf keinen Fall fehlen?',
+        'Nenne zuerst die wichtigste Information für die Menschen, die du erreichen willst.',
+        'Wie man die richtige Ansprechperson erreicht.'
+      ],
+      [
+        /ziel|wirkung/i,
+        'Was soll sich durch das Projekt konkret verändern?',
+        'Beschreibe den Unterschied zwischen heute und dem gewünschten Ergebnis.',
+        'Menschen finden die gesuchte Information ohne Hilfe.'
+      ]
+    ];
+    const regel = regeln.find(([m]) => m.test(feld));
+    return regel && regel.slice(1);
+  }
+  function ersatz(s, f, antwort = '') {
+    const b = bereich(s, f, antwort);
+    const beschreibung = (f.beschreibung || '').trim();
+    const erste = beschreibung
+      .split(/\s*(?:,|\bund\b)\s*(?=(?:wer|wem|wen|was|wann|wo|wie|warum|welche\w*|woran)\b)/i)[0]
+      .split('?')[0];
+    const einzeln = erste && /^(wer|wem|wen|was|wann|wo|wie|warum|welche\w*|woran)\b/i.test(erste) ? erste + '?' : '';
+    const alternativen = antwort ? [b?.[0], beschreibung] : [beschreibung, b?.[0], einzeln];
+    const frage = alternativen.find((frage) => passt(s, { frage }));
+    if (!frage && antwort) return null;
+    return { feld: f.id, frage: frage || `Was soll bei „${f.label}“ am Ende feststehen?`, vorschlaege: [] };
+  }
+  function nachfrage(s, f, cur, antwort, q) {
+    if (!f || cur.nachfrage || f.gesperrt || !Strategie.erlaubt(s, f)) return null;
+    const rolle = rollen.test(thema(f));
+    if (rolle && freigabe.test(antwort) && lieferung.test(antwort)) return null;
+    const wiederholt =
+      rolle &&
+      ((lieferung.test(antwort) && lieferung.test(q?.frage)) || (freigabe.test(antwort) && freigabe.test(q?.frage)));
+    if (!wiederholt && q?.feld === f.id && passt(s, q))
+      return { feld: f.id, frage: q.frage, vorschlaege: q.vorschlaege || [] };
+    const alt = ersatz(s, f, antwort);
+    // Keine unveränderte Feldbeschreibung wiederholen, wenn das Modell schon weiter ist.
+    if (!alt || alt.frage === cur.frage || (alt.frage === f.beschreibung && !rolle)) return null;
+    return alt;
+  }
+  function teilMerken(f, cur, antwort) {
+    if (!f.gesperrt && !f.wert && istaussage(antwort)) {
+      f.wert = antwort.trim();
+      f.status = 'bestaetigt';
+      cur.teil = f.wert;
+    }
+  }
+  function reparieren(s) {
+    const q = s.aktuell;
+    if (!q || !floskel.test(q.frage)) return;
+    const f = s.phasen.flatMap((p) => p.felder).find((x) => x.id === q.feld);
+    if (!q.nachfrage && f) {
+      Object.assign(q, ersatz(s, f));
+      return;
+    }
+    const v = s.verlauf.at(-1);
+    if (!f || !v || v.feld !== q.feld || !Strategie.erlaubt(s, f)) return;
+    const neu = ersatz(s, f, v.antwort);
+    Object.assign(q, neu || ersatz(s, f));
+    teilMerken(f, q, v.antwort);
+    if (hilfe.test(s.entwuerfe?.[q.feld]?.trim() || '')) {
+      delete s.entwuerfe[q.feld];
+      q.hilfe = !!erklaerung(s, f, q);
+    }
+  }
+  function erklaerung(s, f, q) {
+    const b = bereich(s, f, q.teil);
+    if (b && (b[0] === q.frage || (rollen.test(thema(f)) && /freig|frei\b|entscheid|letzte wort/i.test(q.frage))))
+      return { text: b[1], beispiel: b[2] };
+    return null;
+  }
+  return { hilfe, klar, passt, ersatz, nachfrage, teilMerken, reparieren, erklaerung };
+})();
