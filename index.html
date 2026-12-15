@@ -1161,6 +1161,9 @@ code.cmd{display:block;font-size:.76rem;background:var(--surface);border:1px sol
   <main id="app"></main>
 </div>
 
+<script src="strategie/kern.js"></script>
+<script src="strategie/methoden.js"></script>
+<script src="strategie/agent.js"></script>
 <script>
 /* ============================================================
    Projekt-Kompass – Prototyp
@@ -1254,6 +1257,7 @@ const TURN_SCHEMA = {
       komplexitaet: { type: 'string', enum: ['quick', 'standard', 'deep'] },
       grund: S_STR
     }, required: ['aktion', 'grund'] } },
+    impuls: {type:'object', properties:{art:{type:'string',enum:['Idee','Hinweis','Einwand','Risiko']}, text:S_STR}, required:['art','text']},
     naechste_frage: S_FRAGE
   },
   required: ['updates', 'antwort_vage', 'ablauf_aenderungen', 'naechste_frage']
@@ -1305,7 +1309,7 @@ const DESIGN_RESULT_SCHEMA = {
 
 /* ---------- State ---------- */
 function freshState(keep = {}) {
-  return {
+  return Strategie.init({
     screen: 'start',
     host: keep.host || 'http://localhost:11434',
     model: keep.model || '', think: keep.think !== false, provider: keep.provider || 'ollama', kategorie: '',
@@ -1313,9 +1317,9 @@ function freshState(keep = {}) {
     titel: '', typ: '', begruendung: '',
     phasen: [], aktuell: null, verlauf: [], log: [], vorschlaege: [],
     ergebnis: null, ergebnisZeit: 0, check: {}, module: {}, activeModule: '', prevScreen: '', design: null
-  };
+  });
 }
-let S = load() || freshState();
+let S = Strategie.init(load() || freshState());
 S.module = S.module || {};
 let ui = { busy: false, busyText: '', error: null, retry: null, editing: null, models: [], conn: 'unknown', live: null, calls: [], lastCall: null, inspector: false };
 
@@ -1330,10 +1334,10 @@ function slug(s) {
     .replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'feld';
 }
 const allFields = () => S.phasen.flatMap(p => p.felder);
-const activeFields = () => allFields().filter(f => !f.skipped);
+const activeFields = () => allFields().filter(f => Strategie.erlaubt(S,f));
 const findField = id => allFields().find(f => f.id === id);
 const phaseOf = id => S.phasen.find(p => p.felder.some(f => f.id === id));
-const isOpen = f => !f.skipped && (!f.wert || f.status === 'pruefen' || f.status === 'leer');
+const isOpen = f => f && Strategie.erlaubt(S,f) && (!f.wert || f.status === 'pruefen' || f.status === 'leer');
 const openFields = () => activeFields().filter(isOpen);
 function uniqueId(base) { let id = slug(base), n = 2; const ids = new Set(allFields().map(f => f.id)); while (ids.has(id)) id = slug(base) + '_' + n++; return id; }
 function progress() { const a = activeFields(); if (!a.length) return 0; return Math.round(100 * a.filter(f => !isOpen(f)).length / a.length); }
@@ -1342,12 +1346,14 @@ function makeField(raw, phaseId) {
   return { id: uniqueId(raw.id || raw.label), label: raw.label || raw.id, beschreibung: raw.beschreibung || '', kern: !!raw.kern, wert: '', status: 'leer', gesperrt: false, skipped: false, phase: phaseId };
 }
 function genericQuestion(f) {
-  return { feld: f.id, frage: f.beschreibung ? `${f.label}: ${f.beschreibung}` : `Was weißt du schon zu „${f.label}“?`, vorschlaege: [], nachfrage: false, verschoben: false };
+  const beschreibung = Strategie.ohneBudget(S) && Strategie.kosten.test(f.beschreibung) ? '' : f.beschreibung;
+  return { feld: f.id, frage: beschreibung ? `${f.label}: ${beschreibung}` : `Was weißt du schon zu „${f.label}“?`, vorschlaege: [], nachfrage: false, verschoben: false };
 }
 
 /* ---------- Ollama ---------- */
 /* ---------- KI-Server: Ollama oder OpenAI-kompatibel (LM Studio, llama.cpp, Jan, vLLM, Cloud) ---------- */
 const ANBIETER = {
+  mlx: { name:'MLX LM', host:'http://localhost:8080', info:'Lokaler MLX-Server', openai:true },
   ollama: { name: 'Ollama', host: 'http://localhost:11434', info: 'lokal, Standard-Port 11434' },
   lmstudio: { name: 'LM Studio', host: 'http://localhost:1234', info: 'lokal, Standard-Port 1234', openai: true },
   openai: { name: 'Anderer Server', host: 'http://localhost:8080', info: 'OpenAI-kompatibel: llama.cpp, Jan, vLLM oder Cloud-API', openai: true }
@@ -1376,6 +1382,7 @@ async function checkServer() {
     ui.models = isOpenAI() ? (d.data || []).map(m => m.id).filter(Boolean).sort() : (d.models || []).map(m => m.name);
     ui.conn = 'on';
     if (!S.model || !ui.models.includes(S.model)) S.model = ui.models[0] || '';
+    anwendenProfil();
   } catch (e) { ui.conn = 'off'; ui.models = []; ui.connMsg = e.message; }
   renderConn(); if (S.screen === 'start') render();
 }
@@ -1386,6 +1393,9 @@ const RF_STUFEN = ['json_schema', 'json_object', 'keins'];
 
 /* Was die einzelnen KI-Aufrufe tun, und wie lang ihre Antwort ungefähr wird (für die geschätzte Fortschrittsanzeige) */
 const KIND = {
+  probe: { name:'Modell mit einem kurzen Beispiel prüfen', expect:80 },
+  extrakt: { name:'Angaben aus der Antwort übernehmen', expect:300 },
+  ideen: { name:'Projektideen entwickeln', expect:500 },
   plan:   { name: 'Ablauf für dein Projekt planen', expect: 2200 },
   turn:   { name: 'Antwort einsortieren, nächste Frage wählen', expect: 900 },
   expand: { name: 'Zusätzliche Fragen ergänzen', expect: 700 },
@@ -1403,7 +1413,7 @@ const KIND = {
 };
 const now = () => performance.now();
 /* Obergrenze für die Antwortlänge (Tokens), damit Ollama in jedem Fall stoppt */
-const TOK = { plan: 2500, turn: 1200, expand: 1000, result: 3600, design: 3200, praes_briefing: 1200, praes_system: 400, praes_outline: 3000, praes_folie: 1400, praes_bild: 400, praes_layout: 700, praes_richtlinien: 1800, praes_material: 1200, praes_material_bild: 500, praes_material_text: 1400 };
+const TOK = { probe:220, extrakt:650, ideen:950, plan: 2500, turn: 1200, expand: 1000, result: 3600, design: 3200, praes_briefing: 1200, praes_system: 400, praes_outline: 3000, praes_folie: 1400, praes_bild: 400, praes_layout: 700, praes_richtlinien: 1800, praes_material: 1200, praes_material_bild: 500, praes_material_text: 1400 };
 const tokLimit = (kind, think) => (TOK[kind] || 3000) + (think === false ? 0 : 3000);
 /* JSON auch dann finden, wenn das Modell Text oder Codeblöcke drumherum schreibt */
 function parseJSONLoose(t) {
@@ -1446,8 +1456,8 @@ async function llm(userPrompt, schema, kind = 'turn', opts = {}) {
   const L = ui.live = { kind, attempt, model, think, phase: 'senden', t0: now(), tResp: null, tThink: null, tWrite: null, tEnd: null, thinking: '', content: '', tokens: 0, thinkTokens: 0, stats: null };
   updateLive();
   const oa = isOpenAI(), rf = ui.rfStufe || 'json_schema';
-  const temp = kind === 'result' ? 0.3 : kind === 'frei' || kind === 'gelenkt' || kind === 'layout' ? 0.8 : kind === 'praes_outline' || kind === 'praes_folie' ? 0.65 : 0.4;
-  const msgs = [{ role: 'system', content: opts.system || SYSTEM }, { role: 'user', content: rf === 'json_schema' || !oa ? userPrompt : userPrompt + '\n\nAntworte ausschließlich mit einem JSON-Objekt nach diesem Schema:\n' + JSON.stringify(schema) }];
+  const temp = opts.temperature ?? (kind === 'result' ? 0.3 : kind === 'frei' || kind === 'gelenkt' || kind === 'layout' ? 0.8 : kind === 'praes_outline' || kind === 'praes_folie' ? 0.65 : 0.4);
+  const msgs = [{ role: 'system', content: opts.system || SYSTEM }, { role: 'user', content: (rf === 'json_schema' && !opts.validieren) || !oa ? userPrompt : userPrompt + '\n\nAntworte ausschließlich mit einem JSON-Objekt nach diesem Schema:\n' + JSON.stringify(schema) }];
   /* Bilder für Modelle mit Bildverständnis (Data-URLs) */
   if (opts.images && opts.images.length) { const u = msgs[1]; if (oa) u.content = [{ type: 'text', text: u.content }, ...opts.images.map(i => ({ type: 'image_url', image_url: { url: i } }))]; else u.images = opts.images.map(i => i.replace(/^data:[^,]+,/, '')); }
   /* Manche Modelle denken auch dann nach, wenn die Denkphase abgeschaltet ist (z. B. qwen3-vl).
@@ -1565,6 +1575,12 @@ async function llm(userPrompt, schema, kind = 'turn', opts = {}) {
   }
   let foreign = parsed && FOREIGN.test(txt);
   if (foreign && attempt >= 3) { parsed = cleanForeign(parsed); foreign = false; ui.notice = 'Das Modell ist teilweise in eine andere Sprache gewechselt. Diese Stellen wurden abgeschnitten, bitte prüfen.'; }
+  const fehler = parsed && opts.validieren && Strategie.pruefe(parsed,schema);
+  if (fehler && !foreign) {
+    logCall(false,'Ungültiges Feld: ' + fehler);
+    if (attempt < 3) return llm(userPrompt + '\nKorrigiere das Feld ' + fehler + ' nach dem Schema.',schema,kind,{...opts,attempt:attempt+1,think:false});
+    throw new Error('Das Modell liefert kein passendes Format für ' + fehler + '. Die bisherigen Angaben bleiben erhalten.');
+  }
   logCall(!!parsed && !foreign, foreign ? 'Sprachwechsel erkannt, neuer Versuch' : parsed ? '' : 'ungültiges Format, neuer Versuch');
   if (foreign) return llm(userPrompt.replace(/\n\nACHTUNG: [^\n]*$/, '') + '\n\nACHTUNG: Deine letzte Antwort enthielt chinesische oder andere fremdsprachige Zeichen. Schreibe ALLES ausschließlich auf Deutsch.', schema, kind, { ...opts, attempt: attempt + 1 });
   if (parsed) return parsed;
@@ -1695,7 +1711,8 @@ function viewInspector() {
 function akte() {
   return JSON.stringify({
     projekt: { titel: S.titel, typ: S.typ, komplexitaet: S.komplexitaet, beschreibung: S.beschreibung },
-    phasen: S.phasen.map(p => ({ phase: p.id, titel: p.titel, felder: p.felder.filter(f => !f.skipped).map(f => ({ id: f.id, label: f.label, beschreibung: f.beschreibung, wert: f.wert, status: f.status, gesperrt: f.gesperrt, kern: f.kern })) })),
+    phasen: S.phasen.map(p => ({ phase: p.id, titel: p.titel, felder: p.felder.filter(f => Strategie.erlaubt(S,f)).map(f => ({ id: f.id, label: f.label, beschreibung: f.beschreibung, wert: f.wert, status: f.status, gesperrt: f.gesperrt, kern: f.kern })) })),
+    projektwissen: { notizen:S.notizen, budget:S.budget },
     vertiefungen: typeof vertiefungenKontext === 'function' ? vertiefungenKontext() : {}
   });
 }
@@ -1706,6 +1723,7 @@ function startProject() {
   if (text.length < 10) { ui.error = 'Beschreibe dein Projekt in ein, zwei Sätzen, damit der Kompass loslegen kann.'; render(); return; }
   S.beschreibung = text;
   run('Kompass liest dein Projekt …', async () => {
+    if (isLocalHost(apiBase()) && S.model && !modellProfil()) await pruefeModell();
     const k = S.komplexitaet;
     const prompt = `PROJEKTBESCHREIBUNG DER PERSON:
 """${text}"""
@@ -1714,14 +1732,14 @@ GEWÄHLTE KOMPLEXITÄT: ${k === 'auto' ? 'automatisch – schlage selbst passend
 
 AUFGABE: Plane die Analyse für dieses Projekt.
 - Bestimme Projekttyp (z. B. Flyer, Website-Relaunch, App, Event, Kampagne …), die kategorie laut Vorlagen und einen kurzen Arbeitstitel.
-- Nimm die passende Vorlage als Basis und passe sie an. Was die Person ausdrücklich erwähnt (z. B. "informieren, wann welche Zeiten sind, wo es stattfindet"), MUSS als eigenes Feld oder in pflichtinhalte vorkommen.
+- Die Kategorie dient nur der Darstellung. Bei anderen Themen entwickle eigene Phasen. Verwende die Vorlagen als Beispiele. Was die Person ausdrücklich erwähnt (z. B. "informieren, wann welche Zeiten sind, wo es stattfindet"), MUSS als eigenes Feld oder in pflichtinhalte vorkommen.
 - Komplexität: quick = 6–8 Felder in 2–3 Phasen; standard = 10–15 Felder in 3–5 Phasen; deep = 16–24 Felder in 4–6 Phasen.${k === 'auto' ? ' Wähle die passende und begründe kurz.' : ' Halte dich an die gewählte Komplexität.'}
 - Wähle aus der Methodenbibliothek nur, was für DIESES Projekt relevant ist. Phasen in sinnvoller Reihenfolge (vom Warum zum Wie).
 - Pflicht: Felder mit den IDs "problem", "ziel" und "zielgruppe" müssen enthalten sein (kern: true). Weitere Kernfelder sparsam.
-- Jedes Feld: kurzes Label, Beschreibung = was genau geklärt werden soll (projektspezifisch).
+- Jedes Feld: kurzes Label, Beschreibung = eine direkt verwendbare Frage für dieses Projekt. Budget immer als separates optionales Feld. Frage nur nach entscheidungsrelevanten Lücken.
 - vorbefuellt: Informationen, die bereits in der Beschreibung stehen, direkt und konkret eintragen (status "bestaetigt"). Nichts erfinden, keine Meta-Sätze.
 - erste_frage: die wichtigste noch offene Frage, mit 2–4 projektspezifischen Antwortvorschlägen.`;
-    const res = await llm(prompt, PLAN_SCHEMA, 'plan');
+    const res = await strategieFrage(prompt, PLAN_SCHEMA, 'plan', METHODEN + '\n' + VORLAGEN);
     S.titel = res.titel || 'Neues Projekt'; S.typ = res.projekttyp || ''; S.kategorie = res.kategorie || 'sonstiges'; S.begruendung = res.begruendung || '';
     if (S.komplexitaet === 'auto') S.komplexitaet = KOMPLEX[res.komplexitaet] ? res.komplexitaet : 'standard';
     S.phasen = [];
@@ -1738,67 +1756,62 @@ AUFGABE: Plane die Analyse für dieses Projekt.
       if (f) f.kern = true;
       else S.phasen[0].felder.unshift({ ...makeField({ id, label, beschreibung: b, kern: true }, S.phasen[0].id), id });
     });
-    (res.vorbefuellt || []).forEach(u => { const f = findField(u.feld); if (f && u.wert) { f.wert = u.wert; f.status = u.status; } });
+    (res.vorbefuellt || []).forEach(u => { const f = findField(u.feld); if (f && u.wert) { f.wert = u.wert; f.status = text.toLowerCase().includes(u.wert.toLowerCase()) ? u.status : "annahme"; } });
     S.verlauf = []; S.log = []; S.vorschlaege = []; S.ergebnis = null;
     addLog(`Ablauf geplant: ${S.typ}, ${KOMPLEX[S.komplexitaet].name}`, S.begruendung);
     const q = res.erste_frage, f = q && findField(q.feld);
-    S.aktuell = f && isOpen(f) ? { feld: f.id, frage: q.frage, vorschlaege: q.vorschlaege || [], nachfrage: false, verschoben: false } : nextFallback();
+    S.aktuell = f && isOpen(f) && Strategie.frageOK(S,q) ? { feld: f.id, frage: q.frage, vorschlaege: q.vorschlaege || [], nachfrage: false, verschoben: false } : nextFallback();
     S.screen = 'interview';
   });
 }
 
-function nextFallback() { const f = openFields()[0]; return f ? genericQuestion(f) : null; }
+function nextFallback() {
+  const offen = openFields();
+  const f = offen.find(x => x.kern) || offen[0];
+  if (!f) return null;
+  const q = genericQuestion(f);
+  if (!Strategie.frageOK(S,q)) q.frage = `Was ist bei „${f.label}“ für dein Vorhaben entscheidend?`;
+  return q;
+}
 
 /* ---------- Schritt 2: Interview-Runde ---------- */
-function submitAnswer(answerText) {
+function submitAnswer(answerText, annahme = false) {
   const antwort = (answerText ?? $('#answer').value).trim();
-  if (!antwort || !S.aktuell) return;
-  const cur = S.aktuell, f = findField(cur.feld);
+  if (ui.busy || !antwort || !S.aktuell) return;
+  const cur = S.aktuell;
   ui.notice = null;
-  S.verlauf.push({ feld: cur.feld, frage: cur.frage, antwort });
   run('Kompass sortiert deine Antwort ein …', async () => {
-    const verlauf = S.verlauf.slice(-6).map(v => `- F: ${v.frage}\n  A: ${v.antwort}`).join('\n');
-    const prompt = `AKTUELLE PROJEKTAKTE (JSON):
-${akte()}
-
-BISHERIGER VERLAUF (zuletzt):
-${verlauf}
-
-AKTUELLE FRAGE zu Feld "${cur.feld}" (${f ? f.label : ''}): ${cur.frage}
-ANTWORT DER PERSON: ${antwort}
-
-AUFGABE:
-1. updates: Übernimm die Antwort konkret in das Feld "${cur.feld}" (status "bestaetigt"). Behalte alle Fakten (Zeiten, Orte, Namen, Zahlen) vollständig und wörtlich, kürze nur Füllwörter. Keine Meta-Sätze. Beantwortet die Antwort nebenbei andere Felder, trage sie dort auch ein (bestaetigt, wenn ausdrücklich gesagt, sonst "annahme"). Bittet die Person um eine Annahme, triff eine begründete, projektspezifische Annahme mit status "annahme"; bei Fakten (Datum, Uhrzeit, Ort, Kontakt) stattdessen Platzhalter in eckigen Klammern. Felder mit "gesperrt": true niemals ändern.
-2. antwort_vage: true, wenn die Antwort zu allgemein ist, um damit zu arbeiten (z. B. "Infos", "alle", "schön"), oder wenn bei einer Frage nach Fakten keine Fakten genannt werden. Dann für dieses Feld nichts eintragen und als naechste_frage eine gezielte Nachfrage zum selben Feld stellen.
-3. ablauf_aenderungen (nur wenn wirklich sinnvoll, sonst leeres Array; immer mit kurzem grund):
-   - "vorziehen" (feld): ein offenes Feld ist jetzt wichtiger als die geplante Reihenfolge.
-   - "feld_hinzufuegen" (phase = bestehende oder neue Phasen-ID, feld, label, beschreibung): ein wichtiger Aspekt fehlt.
-   - "feld_ueberspringen" (feld): ein Feld ist für dieses Projekt irrelevant geworden (keine Kernfelder).
-   - "pruefen" (feld): die Antwort widerspricht einem früheren Eintrag.
-   - "phase_hinzufuegen" (phase = neue ID, label = Titel): ein ganzer Themenblock fehlt; füge seine Felder per feld_hinzufuegen mit dieser phase hinzu.
-   - "komplexitaet_aendern" (komplexitaet): das Projekt ist deutlich größer oder kleiner als gedacht.
-4. naechste_frage: die wichtigste noch offene Frage (Feld mit leerem wert oder status "pruefen"; bei "vorziehen" genau dieses Feld; bei vager Antwort dasselbe Feld). Mit 2–4 Antwortvorschlägen, die zu den bisherigen Antworten passen. Sind alle Felder gefüllt: feld = "".`;
-    const res = await llm(prompt, TURN_SCHEMA, 'turn');
-    applyTurn(res, cur, antwort);
+    const res = await interviewRunde(cur, antwort, annahme);
+    S.verlauf.push({feld:cur.feld, frage:cur.frage, antwort, zeit:Date.now()});
+    delete S.entwuerfe?.[cur.feld];
+    applyTurn(res,cur,antwort,annahme);
   });
 }
 
-function applyTurn(res, cur, antwort) {
+function applyTurn(res, cur, antwort, annahme = false) {
   const curField = findField(cur.feld);
-  // 1. Updates
-  (res.updates || []).forEach(u => {
+  const vage = !annahme && res.antwort_vage;
+  const nachhaken = vage && !cur.nachfrage && !curField?.gesperrt;
+  for (const u of res.updates || []) {
     const f = findField(u.feld);
-    if (!f || f.skipped || !u.wert) return;
-    if (f.gesperrt && f.id !== cur.feld) return;
-    if (res.antwort_vage && f.id === cur.feld) return;
-    f.wert = u.wert; f.status = u.status === 'annahme' ? 'annahme' : 'bestaetigt';
-    if (f.id !== cur.feld) addLog(`„${f.label}“ nebenbei ausgefüllt`, f.status === 'annahme' ? 'als Annahme – bitte prüfen' : 'aus deiner Antwort übernommen');
-  });
-  if (curField && !res.antwort_vage && isOpen(curField)) { curField.wert = antwort; curField.status = 'bestaetigt'; }
+    if (vage && f === curField) continue;
+    if (Strategie.update(S,f,u,antwort,f===curField,annahme) && f!==curField)
+      addLog(`„${f.label}“ ergänzt`, f.status === 'annahme' ? 'Bitte prüfen' : 'Aus deiner Antwort übernommen');
+  }
+  if (curField && !nachhaken && isOpen(curField) && !curField.gesperrt) {
+    curField.wert = annahme ? 'Annahme noch zu prüfen' : antwort;
+    curField.status = annahme || vage ? 'annahme' : 'bestaetigt';
+  }
+  Strategie.vorschlag(S,res.impuls);
 
   // 2. Ablaufänderungen
   let override = null;
-  const changes = res.ablauf_aenderungen || [];
+  const changes = (res.ablauf_aenderungen || []).filter(a => {
+    if (Strategie.ohneBudget(S) && Strategie.kosten.test([a.feld,a.label,a.beschreibung,a.phase,a.grund].join(' '))) return false;
+    if (a.aktion === 'komplexitaet_aendern') return a.komplexitaet && !S.abgelehnt.includes('tiefe_'+a.komplexitaet);
+    if (a.phase && S.abgelehnt.includes('phase_'+slug(a.phase))) return false;
+    return !a.feld || !findField(a.feld)?.skipped;
+  });
   const newPhases = {};
   changes.filter(a => a.aktion === 'phase_hinzufuegen' && a.phase).forEach(a => {
     const id = slug(a.phase);
@@ -1812,13 +1825,13 @@ function applyTurn(res, cur, antwort) {
         if (f && isOpen(f)) { override = f.id; addLog(`„${f.label}“ vorgezogen`, a.grund); }
         break;
       case 'feld_ueberspringen':
-        if (f && !f.kern && !f.gesperrt && !f.skipped) { f.skipped = true; addLog(`„${f.label}“ übersprungen`, a.grund); }
+        if (f && isOpen(f) && !f.kern && !f.gesperrt && !f.wert) { f.skipped = true; addLog(`„${f.label}“ übersprungen`, a.grund); }
         break;
       case 'pruefen':
-        if (f && f.wert && f.id !== cur.feld) { f.status = 'pruefen'; addLog(`„${f.label}“ zur Prüfung markiert`, a.grund); }
+        if (f && !f.gesperrt && f.wert && f.id !== cur.feld) { f.status = 'pruefen'; addLog(`„${f.label}“ zur Prüfung markiert`, a.grund); }
         break;
       case 'feld_hinzufuegen': {
-        if (!a.label && !a.feld) break;
+        if ((!a.label && !a.feld) || allFields().length >= ({quick:8, standard:15, deep:24}[S.komplexitaet] || 15)) break;
         const pid = slug(a.phase || '');
         if (newPhases[pid]) { newPhases[pid].phase.felder.push({ id: a.feld || a.label, label: a.label || a.feld, beschreibung: a.beschreibung || '' }); break; }
         const ph = S.phasen.find(p => p.id === pid) || phaseOf(cur.feld) || S.phasen[S.phasen.length - 1];
@@ -1837,13 +1850,14 @@ function applyTurn(res, cur, antwort) {
 
   // 3. Nächste Frage
   const nf = res.naechste_frage || {};
-  let target = override || nf.feld;
-  let tf = target && findField(target);
-  const sameFollowUp = res.antwort_vage && tf && tf.id === cur.feld;
-  if (tf && !tf.skipped && (isOpen(tf) || sameFollowUp)) {
-    S.aktuell = tf.id === nf.feld
-      ? { feld: tf.id, frage: nf.frage, vorschlaege: nf.vorschlaege || [], nachfrage: !!sameFollowUp, verschoben: !!override }
-      : { ...genericQuestion(tf), verschoben: true };
+  const target = nachhaken ? cur.feld : override || nf.feld;
+  const tf = findField(target);
+  if (nachhaken && (!Strategie.frageOK(S,nf) || nf.feld !== cur.feld)) {
+    S.aktuell = {feld:cur.feld,frage:`Kannst du für „${curField.label}“ eine konkrete Situation beschreiben?`,vorschlaege:[],nachfrage:true};
+  } else if (tf && Strategie.erlaubt(S,tf) && (isOpen(tf) || nachhaken)) {
+    S.aktuell = tf.id === nf.feld && Strategie.frageOK(S,nf)
+      ? {feld:tf.id, frage:nf.frage, vorschlaege:(nf.vorschlaege || []).filter(x => !Strategie.ohneBudget(S) || !Strategie.kosten.test(x)),nachfrage:nachhaken, verschoben:!!override}
+      : genericQuestion(tf);
   } else S.aktuell = nextFallback();
 }
 
@@ -1865,12 +1879,12 @@ function acceptProposal(id) {
     if (['quick', 'standard', 'deep'].indexOf(v.ziel) < ['quick', 'standard', 'deep'].indexOf(alt)) {
       addLog(`Auf ${KOMPLEX[v.ziel].name} reduziert`, v.grund);
       activeFields().filter(f => isOpen(f) && !f.kern && !f.gesperrt).slice(Math.ceil(openFields().length / 2)).forEach(f => f.skipped = true);
-      if (S.aktuell && findField(S.aktuell.feld).skipped) S.aktuell = nextFallback();
+      if (S.aktuell && findField(S.aktuell.feld)?.skipped) S.aktuell = nextFallback();
       save(); render(); return;
     }
     run('Kompass erweitert den Ablauf …', async () => {
       const prompt = `AKTUELLE PROJEKTAKTE (JSON):\n${akte()}\n\nDas Projekt wird von "${alt}" auf "${v.ziel}" hochgestuft (Grund: ${v.grund}).\nAUFGABE: Ergänze NUR neue Felder, die bei dieser Tiefe zusätzlich geklärt werden sollten (bestehende nicht wiederholen). Bestehende Phasen-IDs verwenden oder neue anlegen. Insgesamt bei "standard" 10–15, bei "deep" 16–24 Felder.`;
-      const res = await llm(prompt, EXPAND_SCHEMA, 'expand');
+      const res = await strategieFrage(prompt, EXPAND_SCHEMA, 'expand');
       let n = 0;
       (res.neue_felder || []).forEach(nf => {
         if (findField(slug(nf.id))) return;
@@ -1883,7 +1897,7 @@ function acceptProposal(id) {
     });
   }
 }
-function rejectProposal(id) { const v = S.vorschlaege.find(x => x.id === id); S.vorschlaege = S.vorschlaege.filter(x => x.id !== id); if (v) addLog('Vorschlag abgelehnt', v.typ === 'phase' ? v.phase.titel : KOMPLEX[v.ziel].name); save(); render(); }
+function rejectProposal(id) { const v = S.vorschlaege.find(x => x.id === id); S.vorschlaege = S.vorschlaege.filter(x => x.id !== id); if (v) S.abgelehnt.push(v.typ === 'phase' ? 'phase_'+v.phase.id : 'tiefe_'+v.ziel); if (v) addLog('Vorschlag abgelehnt', v.typ === 'phase' ? v.phase.titel : KOMPLEX[v.ziel].name); save(); render(); }
 
 /* ---------- Seitenleiste: Bearbeiten ---------- */
 function editField(id) { ui.editing = id; render(); const t = document.getElementById('edit-' + id); if (t) t.focus(); }
@@ -1898,7 +1912,7 @@ function saveEdit(id) {
   save(); render();
 }
 function confirmField(id) { const f = findField(id); if (!f) return; f.status = 'bestaetigt'; f.gesperrt = true; addLog(`„${f.label}“ bestätigt`); if (!S.aktuell) S.aktuell = nextFallback(); save(); render(); }
-function askNow(id) { const f = findField(id); if (!f) return; S.aktuell = genericQuestion(f); if (f.wert) S.aktuell.frage = `${f.label}: Passt das so, oder möchtest du etwas ändern? („${f.wert}“)`; save(); render(); }
+function askNow(id) { const f = findField(id); if (!f || !Strategie.erlaubt(S,f)) return; if (f.gesperrt) return editField(id); S.aktuell = genericQuestion(f); if (f.wert) S.aktuell.frage = `${f.label}: Passt das so, oder möchtest du etwas ändern? („${f.wert}“)`; save(); render(); }
 function skipCurrent() {
   const f = S.aktuell && findField(S.aktuell.feld); if (!f || f.kern) return;
   f.skipped = true; addLog(`„${f.label}“ übersprungen`, 'von dir'); S.aktuell = nextFallback(); save(); render();
@@ -1911,7 +1925,7 @@ function buildResult() {
     const offen = openFields().map(f => f.label);
     const design = S.kategorie === 'gestaltung';
     const prompt = design ? `PROJEKTAKTE (JSON):
-${akte()}
+${strategieAkte()}
 ${offen.length ? '\nNoch offen (als Lücken behandeln, nicht erfinden): ' + offen.join(', ') : ''}
 
 AUFGABE: Erstelle einen Gestaltungs-Steckbrief, mit dem die Person sofort losgestalten kann. Nutze die "vertiefungen" der Akte (Personas, Inhaltsplan, Stakeholder …), falls vorhanden: Inhalte aus dem Inhaltsplan gehören in den Textentwurf, die Personas bestimmen Ton und Ansprache.
@@ -1925,7 +1939,7 @@ AUFGABE: Erstelle einen Gestaltungs-Steckbrief, mit dem die Person sofort losges
 - naechste_schritte: 4–7 konkrete Schritte, passend zur Deadline im Feld Rahmen.
 - risiken; offene_fragen (inkl. aller [Platzhalter] und Annahmen).
 Alles auf Deutsch.` : `PROJEKTAKTE (JSON):
-${akte()}
+${strategieAkte()}
 ${offen.length ? '\nNoch offen (als Lücken behandeln, nicht erfinden): ' + offen.join(', ') : ''}
 
 AUFGABE: Erstelle den Projekt-Steckbrief. Nutze die "vertiefungen" der Akte (Problemanalyse, Personas, Stakeholder, SWOT, Inhaltsplan), falls vorhanden, und lass sie sichtbar in Strategien, Schritte und Risiken einfließen.
@@ -1935,8 +1949,13 @@ AUFGABE: Erstelle den Projekt-Steckbrief. Nutze die "vertiefungen" der Akte (Pro
 - naechste_schritte: 4–7 konkrete Schritte in sinnvoller Reihenfolge.
 - risiken: die wichtigsten Risiken. offene_fragen: was noch geklärt werden muss (inkl. Prüfung der Annahmen).
 - leitfarbe: eine Farbe als Hex-Code, die zur Stimmung dieses Projekts passt (z. B. ruhiges Blau für eine Praxis, sattes Grün für ein Gartenprojekt). schlagworte: 3 Wörter, die das Projekt charakterisieren.`;
-    S.ergebnis = await llm(prompt, design ? DESIGN_RESULT_SCHEMA : RESULT_SCHEMA, 'result');
-    S.check = {}; ui.tab = null; S.ergebnisZeit = Date.now();
+    const neu = await strategieFrage(prompt + konzeptKontext() +
+      '\nErarbeite ein Umsetzungskonzept. Nenne in jedem Schrittdetail die passende Rolle, benötigte Mittel und ein überprüfbares Ergebnis. Verwende Entscheidungen verbindlich. Berücksichtige neue Beobachtungen vor älteren Aussagen. Kennzeichne Vorschläge und offene Punkte.',
+      design ? DESIGN_RESULT_SCHEMA : RESULT_SCHEMA, 'result');
+    schrittGrenzen(neu);
+    if (!neu.strategien.length || !neu.naechste_schritte.length) throw new Error('Das Konzept braucht eine Strategie und mindestens einen konkreten Umsetzungsschritt. Bitte erneut erstellen.');
+    Strategie.fortschreiben(S,neu);
+    ui.tab = null;
     S.screen = 'result';
   });
 }
@@ -1989,10 +2008,14 @@ function resultMarkdown() {
     L.push('## Entwurf aus dem Design-Studio', '', `- **Format:** ${I.format.name} (${I.format.info})`, `- **Layout:** ${I.layout}`, `- **Schriften:** ${I.fonts.filter(Boolean).join(' + ')}`, `- **Farben:** ${Object.entries(I.pal).map(([k, v]) => `${k} ${v}`).join(', ')}`, '');
     if (I.seiten) I.seiten.forEach(pg => { L.push(`### Seite: ${pg.titel}`); pg.bloecke.forEach(b => L.push(`- **${BLOCKS[b.typ].name}** (${BLOCKS[b.typ].v[b.variante]}): ${[b.titel, b.text].filter(Boolean).join(' – ')}${b.items.length ? ` · ${b.items.map(x => x.titel).filter(Boolean).join(', ')}` : ''}`)); L.push(''); });
   }
-  MODULE_ORDER.filter(modDone).forEach((id, k) => {
+  MODULE_ORDER.filter(id => sichtbar(id) && modDone(id)).forEach((id, k) => {
     if (k === 0) L.push('## Vertiefungen', '');
     const d = S.module[id].data;
     L.push(`### ${MODULE[id].name}`, '', d.zusammenfassung, '');
+    if (MODULE[id].spalten) {
+      L.push(MODULE[id].spalten.join(' · '));
+      d.zeilen.forEach(z => L.push(`- ${z.a} · ${z.b} · ${z.c}`));
+    }
     if (id === 'zielgruppe') d.personas.forEach(p => L.push(`- **${p.name}**${p.prioritaet === 'primaer' ? ' (Hauptzielgruppe)' : ''}: ${p.kurzprofil} Überzeugt durch: ${p.ueberzeugt_durch}`));
     if (id === 'inhalte') d.inhalte.forEach(i => L.push(`- [${i.status === 'vorhanden' ? 'x' : ' '}] **${i.element}** (${i.prioritaet}): ${i.inhalt}`));
     if (id === 'stakeholder') d.stakeholder.forEach(x => L.push(`- **${x.name}** (${x.rolle}, Einfluss ${x.einfluss}, Interesse ${x.interesse}): ${x.umgang}`));
@@ -2000,7 +2023,7 @@ function resultMarkdown() {
     if (id === 'problem') L.push(`- **Kernproblem:** ${d.problem_statement}`, `- **${d.wie_koennen_wir}**`);
     L.push('');
   });
-  L.push('## Projektakte', ''); S.phasen.forEach(p => { L.push(`### ${p.titel}`); p.felder.filter(f => !f.skipped).forEach(f => L.push(`- **${f.label}** (${STATUS_TEXT[f.status]}): ${f.wert || '–'}`)); L.push(''); });
+  L.push('## Projektakte', ''); S.phasen.forEach(p => { L.push(`### ${p.titel}`); p.felder.filter(f => Strategie.erlaubt(S,f)).forEach(f => L.push(`- **${f.label}** (${STATUS_TEXT[f.status]}): ${f.wert || '–'}`)); L.push(''); });
   return L.join('\n');
 }
 function downloadMd() {
@@ -2065,6 +2088,9 @@ function viewConnHelp() {
       <span class="os">Linux</span>${code(`sudo systemctl edit ollama`)}und unter [Service] eintragen:${code(`Environment="OLLAMA_ORIGINS=${o}"`)}`);
     else steps.push(`Diese Seite über ${code('http://localhost:8765')} öffnen, nicht per Doppelklick als Datei.`);
     steps.push(`Mindestens ein Modell laden, z. B. ${code('ollama pull qwen3:14b')}`);
+  } else if (P === 'mlx') {
+    steps.push('Starte MLX LM in deiner Python-Umgebung, etwa mit ' + code('mlx_lm.server --model mlx-community/Qwen3-14B-4bit'));
+    steps.push('Prüfe die Adresse und erlaube dem Browser Zugriff auf den lokalen Server.');
   } else if (P === 'lmstudio') {
     steps.push('In LM Studio links den Bereich „Developer“ öffnen und den Server starten (Status „Running“).');
     if (!lokal) steps.push('In den Server-Einstellungen „Enable CORS“ einschalten, sonst darf diese Seite LM Studio nicht nutzen.');
@@ -2130,7 +2156,7 @@ function viewRoute() {
     </div>
     <div class="track">
       ${S.phasen.map(p => {
-        const fs = p.felder.filter(f => !f.skipped); if (!fs.length) return '';
+        const fs = p.felder.filter(f => Strategie.erlaubt(S,f)); if (!fs.length) return '';
         const done = fs.filter(f => !isOpen(f)).length;
         return `<div class="leg ${curPhase && curPhase.id === p.id ? 'current' : ''}">
           <div class="leg-bar"><i style="width:${Math.round(100 * done / fs.length)}%"></i></div>
@@ -2194,11 +2220,11 @@ function viewSide() {
   return `<aside class="side" aria-label="Erkenntnisse">
     <div class="side-head"><h3>Erkenntnisse</h3><span class="small muted">${activeFields().filter(f => !isOpen(f)).length}/${activeFields().length}</span></div>
     ${S.phasen.map(p => {
-      const fs = p.felder.filter(f => !f.skipped); if (!fs.length) return '';
+      const fs = p.felder.filter(f => Strategie.erlaubt(S,f)); if (!fs.length) return '';
       return `<div class="phase-group"><div class="phase-title">${esc(p.titel)}</div>${fs.map(viewFact).join('')}</div>`;
     }).join('')}
     <div class="log"><div class="phase-title">Vertiefen</div>
-      <div class="side-mods">${isDesignProject() ? '<button class="linkbtn" data-act="opendesign"><b>Design-Studio</b></button>' : ''}${MODULE_ORDER.map(id => `<button class="linkbtn" data-mod="${id}">${esc(MODULE[id].name)}${modDone(id) ? ' ✓' : empfohlen().includes(id) ? ' ·  empfohlen' : ''}</button>`).join('')}</div>
+      <div class="side-mods">${isDesignProject() ? '<button class="linkbtn" data-act="opendesign"><b>Design-Studio</b></button>' : ''}${methodenListe().map(id => `<button class="linkbtn" data-mod="${id}">${esc(MODULE[id].name)}${modDone(id) ? ' ✓' : empfohlen().includes(id) ? ' ·  empfohlen' : ''}</button>`).join('')}</div>
     </div>
     ${skipped.length ? `<div class="skipped">Übersprungen: ${skipped.map(f => `${esc(f.label)} <button class="linkbtn" data-restore="${f.id}">aufnehmen</button>`).join(' · ')}</div>` : ''}
     ${S.log.length ? `<div class="log"><div class="phase-title">Ablauf-Änderungen</div>${S.log.slice(0, 8).map(l => `<div class="log-item"><b>${esc(l.text)}</b>${l.grund ? `<div>${esc(l.grund)}</div>` : ''}</div>`).join('')}</div>` : ''}
@@ -2503,21 +2529,22 @@ const MODULE = {
 - strategien: 3–5 Maßnahmen, je mit typ: SO (Stärken nutzen, um Chancen zu ergreifen), WO (Schwächen abbauen, um Chancen zu nutzen), ST (Stärken nutzen, um Risiken abzuwehren), WT (Schwächen und Risiken gemeinsam minimieren).`
   }
 };
-const MODULE_ORDER = ['problem', 'zielgruppe', 'inhalte', 'stakeholder', 'swot'];
-const MODULE_EMPFOHLEN = {
-  gestaltung: ['zielgruppe', 'inhalte'],
-  digital: ['zielgruppe', 'inhalte', 'stakeholder'],
-  organisation: ['stakeholder', 'swot', 'zielgruppe'],
-  sonstiges: ['problem', 'zielgruppe', 'swot']
-};
+for (const [id,[name,kurz,auftrag,spalten]] of Object.entries(StrategieMethoden.katalog)) {
+  MODULE[id] = {name,kurz,expect:1100,spalten,
+    schema:modSchema({zeilen:{type:'array',minItems:2,maxItems:7,items:{type:'object',properties:{a:S_STR,b:S_STR,c:S_STR},required:['a','b','c']}}},['zeilen']),
+    task:`${auftrag} Gib pro Zeile drei prägnante Einträge. a = ${spalten[0]}, b = ${spalten[1]}, c = ${spalten[2]}.`};
+}
+const MODULE_ORDER = Object.keys(MODULE);
+const sichtbar = id => id !== 'kosten' || !Strategie.ohneBudget(S);
 Object.entries(MODULE).forEach(([id, m]) => { KIND['mod_' + id] = { name: m.name + ' erstellen', expect: m.expect }; });
 const modDone = id => !!(S.module && S.module[id] && S.module[id].data);
-const empfohlen = () => MODULE_EMPFOHLEN[S.kategorie] || MODULE_EMPFOHLEN.sonstiges;
+const empfohlen = () => StrategieMethoden.empfehlungen(S).map(x => x.id);
+const methodenListe = () => [...new Set([...empfohlen(), ...S.gemerkt, ...MODULE_ORDER])].filter(id => Object.hasOwn(MODULE,id) && sichtbar(id));
 
 /* Kompakte Zusammenfassung der Vertiefungen für die Projektakte */
 function vertiefungenKontext() {
   const out = {};
-  MODULE_ORDER.filter(modDone).forEach(id => {
+  MODULE_ORDER.filter(id => sichtbar(id) && modDone(id)).forEach(id => {
     const d = S.module[id].data;
     if (id === 'zielgruppe') out.personas = d.personas.map(p => `${p.name} (${p.prioritaet}): ${p.kurzprofil}; überzeugt durch: ${p.ueberzeugt_durch}; Einwände: ${p.einwaende.join(', ')}`);
     else if (id === 'inhalte') out.inhaltsplan = d.inhalte.map(i => `${i.element} [${i.prioritaet}, ${i.status}]: ${i.inhalt}`);
@@ -2528,6 +2555,7 @@ function vertiefungenKontext() {
 }
 
 function openModule(id) {
+  if (!sichtbar(id) || !Object.hasOwn(MODULE,id)) return;
   if (S.screen !== 'modul') S.prevScreen = S.screen;
   S.activeModule = id; S.screen = 'modul'; ui.error = null;
   save(); render(); window.scrollTo({ top: 0 });
@@ -2547,7 +2575,7 @@ function runModule(id, refine) {
   if (refine) collectSharpen(id);
   const prev = S.module[id];
   run(m.name + ' wird erstellt …', async () => {
-    let prompt = `PROJEKTAKTE (JSON):\n${akte()}\n\nAUFGABE:\n${m.task}\n
+    let prompt = `PROJEKTAKTE (JSON):\n${strategieAkte()}\n\nAUFGABE:\n${m.task}\n
 Regeln: Alles auf Deutsch. Nutze die Akte als Grundlage und mache sie konkret für DIESES Projekt. Fakten nicht erfinden; was du ableitest oder vermutest, gehört zusätzlich in "annahmen".
 - zusammenfassung: 1–2 Sätze mit der wichtigsten Erkenntnis für die Projektakte.
 - schaerfungsfragen: 2–4 Fragen an die Person, deren Antworten diese Analyse am stärksten verbessern würden. Je Frage: warum (kurz), 2–3 Antwortvorschläge.`;
@@ -2556,7 +2584,8 @@ Regeln: Alles auf Deutsch. Nutze die Akte als Grundlage und mache sie konkret f�
       prompt += `\n\nBISHERIGE ANALYSE (JSON):\n${JSON.stringify(prev.data)}\n\nANTWORTEN DER PERSON AUF DEINE SCHÄRFUNGSFRAGEN:\n${qa || '(keine)'}\n\nWÜNSCHE DER PERSON ZUR ÜBERARBEITUNG:\n${prev.feedback || '(keine)'}\n
 Überarbeite die Analyse. Antworten und Wünsche der Person haben Vorrang und gelten als bestätigt (nicht mehr in annahmen). Behalte, was weiterhin passt. Stelle neue schaerfungsfragen nur zu echten Lücken, sonst leeres Array.`;
     }
-    const res = await llm(prompt, m.schema, 'mod_' + id);
+    const res = await strategieFrage(prompt, m.schema, 'mod_' + id);
+    if (Strategie.ohneBudget(S)) res.schaerfungsfragen = res.schaerfungsfragen.filter(q => !Strategie.kosten.test(q.frage));
     S.module[id] = { data: res, antworten: {}, feedback: '', updated: Date.now(), runden: ((prev && prev.runden) || 0) + 1, verlauf: [...((prev && prev.verlauf) || []), ...(refine && prev ? [{ antworten: prev.antworten, feedback: prev.feedback }] : [])] };
     addLog(`${m.name} ${refine ? 'geschärft' : 'erstellt'}`, res.zusammenfassung);
   });
@@ -2645,6 +2674,10 @@ function viewMSwot(d) {
 }
 const MODULE_VIEW = { problem: viewMProblem, zielgruppe: viewMZielgruppe, inhalte: viewMInhalte, stakeholder: viewMStakeholder, swot: viewMSwot };
 
+function methodenTabelle(m,d) {
+  return `<div class="method-table"><table class="ptable"><thead><tr>${m.spalten.map(t => `<th>${esc(t)}</th>`).join('')}</tr></thead>
+    <tbody>${d.zeilen.map(z => `<tr><td>${ph(z.a)}</td><td>${ph(z.b)}</td><td>${ph(z.c)}</td></tr>`).join('')}</tbody></table></div>`;
+}
 function viewModule() {
   const id = S.activeModule, m = MODULE[id];
   if (!m) { S.screen = 'interview'; return viewInterview(); }
@@ -2655,7 +2688,7 @@ function viewModule() {
   else if (!d) body = `<div class="rs"><p>${esc(m.kurz)}</p><button class="btn primary" data-modrun="${id}">Analyse erstellen</button></div>`;
   else {
     let inner;
-    try { inner = MODULE_VIEW[id](d); } catch (e) { console.error(e); inner = '<p class="error">Die Antwort des Modells war unvollständig. Bitte „Neu erstellen“.</p>'; }
+    try { inner = m.spalten ? methodenTabelle(m,d) : MODULE_VIEW[id](d); } catch (e) { console.error(e); inner = '<p class="error">Die Antwort des Modells war unvollständig. Bitte „Neu erstellen“.</p>'; }
     const qs = d.schaerfungsfragen || [];
     body = `<div class="m-summary"><b>Wichtigste Erkenntnis</b><p>${ph(d.zusammenfassung)}</p></div>
       <section class="rs mview mv-${id}">${inner}</section>
@@ -2673,11 +2706,11 @@ function viewModule() {
           <span class="spacer"></span><span class="small muted">Runde ${st.runden || 1}</span></div>
       </section>`;
   }
-  const others = MODULE_ORDER.filter(x => x !== id);
+  const others = methodenListe().filter(x => x !== id).slice(0,3);
   return `<section class="module">
     <div class="result-actions"><button class="btn" data-act="closemod">${back}</button>
       <span class="spacer"></span>${others.map(x => `<button class="btn tiny ${modDone(x) ? '' : 'ghost'}" data-mod="${x}">${esc(MODULE[x].name)}${modDone(x) ? ' ✓' : ''}</button>`).join('')}</div>
-    <header class="m-hero"><span class="m-icon">${MODULE_ICON[id]}</span><div><h1>${esc(m.name)}</h1><p>${esc(m.kurz)}</p></div></header>
+    <header class="m-hero"><span class="m-icon">${MODULE_ICON[id] || needleSvg()}</span><div><h1>${esc(m.name)}</h1><p>${esc(m.kurz)}</p></div></header>
     ${errorBox()}
     ${body}
     ${!ui.busy && d && S.ergebnis ? `<div class="m-next"><span>Die Erkenntnisse sind in deiner Projektakte. Aktualisiere den Steckbrief, damit sie dort einfließen.</span><button class="btn primary tiny" data-act="result">Steckbrief aktualisieren</button></div>` : ''}
@@ -2696,10 +2729,10 @@ const MODULE_ICON = {
 function viewModuleTiles(compact) {
   const rec = empfohlen();
   const dz = isDesignProject() ? `<button class="mtile mtile-design" data-act="opendesign"><span class="m-icon">${DESIGN_ICON}</span><span class="mt-text"><b>Design-Studio${S.design && S.design.spec ? '<em class="ok">Entwurf vorhanden</em>' : '<em>empfohlen</em>'}</b><span>${isWebProject() ? 'Scrollbarer Wireframe der Website mit deinen Texten und Bildern.' : 'Konkreter Entwurf im echten Format, mit deinen Logos, Bildern und Wünschen.'}</span></span></button>` : '';
-  return `<div class="mtiles ${compact ? 'compact' : ''}">${dz}${MODULE_ORDER.map(id => {
+  return `<div class="mtiles ${compact ? 'compact' : ''}">${dz}${methodenListe().map(id => {
     const m = MODULE[id], done = modDone(id), d = done && S.module[id].data;
     return `<button class="mtile ${done ? 'done' : ''}" data-mod="${id}">
-      <span class="m-icon">${MODULE_ICON[id]}</span>
+      <span class="m-icon">${MODULE_ICON[id] || needleSvg()}</span>
       <span class="mt-text"><b>${esc(m.name)}${!done && rec.includes(id) ? '<em>empfohlen</em>' : ''}${done ? '<em class="ok">erledigt</em>' : ''}</b>
       <span>${esc(done ? d.zusammenfassung : m.kurz)}</span></span>
     </button>`;
@@ -2822,10 +2855,11 @@ function printSteckbrief() {
   h += sec('Nächste Schritte', `<ol class="pchecks">${(r.naechste_schritte || []).map((x, i) => `<li><span class="pbox">${box('s' + i)}</span><div><b>${ph(x.schritt)}</b><br>${ph(x.detail)}</div></li>`).join('')}</ol>`);
   const todo = [...(r.offene_fragen || []).map((q, i) => [box('q' + i), q]), ...ann.map(f => [box('a_' + f.id), `${f.label} prüfen: ${f.wert}`])];
   h += `<div class="pcols">${sec('Noch zu klären', `<ul class="pchecks plain">${todo.map(([b, t]) => `<li><span class="pbox">${b}</span><div>${ph(t)}</div></li>`).join('')}</ul>`)}${sec('Im Blick behalten', ul(r.risiken))}</div>`;
-  const mods = MODULE_ORDER.filter(modDone);
+  const mods = MODULE_ORDER.filter(id => sichtbar(id) && modDone(id));
   if (mods.length) {
     h += `<section class="ps pbreak"><h2>Vertiefungen</h2>` + mods.map(id => {
       const d = S.module[id].data; let inner = '';
+      if (MODULE[id].spalten) inner = methodenTabelle(MODULE[id],d);
       if (id === 'problem') inner = `<p><b>Kernproblem:</b> ${ph(d.problem_statement)}</p><p><b>${ph(d.wie_koennen_wir)}</b></p><table class="ptable"><tr><th>Symptome</th><th>Ursachen</th></tr><tr><td>${ul(d.symptome)}</td><td>${ul(d.ursachen.map(u => `${u.ursache} (${u.belegt ? 'belegt' : 'vermutet'})`))}</td></tr></table>`;
       if (id === 'zielgruppe') inner = d.personas.map(p => `<div class="pblock"><h4>${esc(p.name)}${p.prioritaet === 'primaer' ? ' · Hauptzielgruppe' : ''}</h4><p>${esc(p.kurzprofil)} „${esc(p.zitat)}“</p>
         <table class="ptable"><tr><th>Will</th><th>Nervt</th><th>Zögert, weil</th><th>Erreichbar über</th></tr><tr><td>${ul(p.ziele)}</td><td>${ul(p.schmerzpunkte)}</td><td>${ul(p.einwaende)}</td><td>${ul(p.kanaele)}</td></tr></table>
@@ -4022,7 +4056,7 @@ async function applySnapshot(rec) {
   if (!rec || rec.format !== 'projekt-kompass' || !rec.state) throw new Error('Das ist keine Projekt-Kompass-Datei.');
   for (const [id, url] of Object.entries(rec.assets || {})) { ui.assetURL[id] = url; try { await IDB.put(id, url); } catch {} }
   const keep = { host: S.host, model: S.model, think: S.think, provider: S.provider };
-  S = Object.assign(freshState(keep), rec.state, keep);
+  S = Strategie.init(Object.assign(freshState(keep), rec.state, keep));
   S.module = S.module || {};
   S.projektId = rec.id || S.projektId;
   ui.error = null; ui.notice = null; ui.projPanel = false; ui.calls = []; ui.lastCall = null;
@@ -4455,7 +4489,7 @@ function bind() {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
     if (S.screen === 'design' && siteClick(e, d)) return;
-    if (d.ex) { $('#desc').value = d.ex; return; }
+    if (d.ex) { S.beschreibung = $('#desc').value = d.ex; return; }
     if (d.k) { S.komplexitaet = d.k; save(); render(); return; }
     if (b.id === 'go') return startProject();
     if (b.id === 'recheck') { S.host = $('#host').value.trim() || ANBIETER[S.provider].host; setKey($('#apikey').value.trim()); save(); ui.conn = 'unknown'; ui.rfStufe = null; renderConn(); render(); return checkServer(); }
@@ -4495,7 +4529,7 @@ function bind() {
     if (d.reject) return rejectProposal(d.reject);
     switch (d.act) {
       case 'send': return submitAnswer();
-      case 'unknown': return submitAnswer('Weiß ich nicht. Bitte triff eine begründete Annahme, die zu meinem Projekt passt.');
+      case 'unknown': return submitAnswer('Weiß ich nicht. Bitte triff eine begründete Annahme, die zu meinem Projekt passt.', true);
       case 'skip': return skipCurrent();
       case 'result': return buildResult();
       case 'showresult': S.screen = 'result'; save(); return render();
@@ -4532,7 +4566,7 @@ function bind() {
   const ak = $('#apikey'); if (ak) { if (ui.keyShow) ak.type = 'text'; ak.onkeydown = e => { if (e.key === 'Enter') $('#recheck').click(); }; }
   const hi = $('#host'); if (hi) hi.onkeydown = e => { if (e.key === 'Enter') $('#recheck').click(); };
   const th = $('#think'); if (th) th.onchange = () => { S.think = th.checked; save(); };
-  const m = $('#model'); if (m) m.onchange = () => { S.model = m.value; save(); renderConn(); };
+  const m = $('#model'); if (m) m.onchange = () => { S.model = m.value; anwendenProfil(); save(); render(); };
   const a = $('#answer'); if (a) { a.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submitAnswer(); } }; }
   const desc = $('#desc'); if (desc) { desc.oninput = () => { S.beschreibung = desc.value; }; desc.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); startProject(); } }; }
 }
