@@ -10,10 +10,13 @@ globalThis.InterviewFragen = (() => {
     /(?:andere[nrs]?|ähnliche[nrs]?|vergleichbare[nrs]?|führende[nrs]?)\s+(?:[\p{L}-]+[\s-]+){0,3}(?:websites?|webseiten?|seiten|internetauftritte|portale?|anbieter|unternehmen|organisationen|projekte|firmen|produkte|apps?)\b|branchenüblich|best practices|marktstandard/iu;
   const persoenlich =
     /(?:gefällt|gefallen|magst|bevorzugst|wünschst|kennst du|kennst ihr|kennt ihr|inspirier|als vorbild|unterscheiden|abheben|dir wichtig|euch wichtig|für dich|für euch|eure? erfahrung|deine erfahrung|ihr schon|du schon|möchtest du|wollt ihr)/i;
+  function analysefrage(t) {
+    return /\bswot\b|(?:was|welche|wo).{0,35}\b(?:chancen|stärken|schwächen|potenziale)\b/i.test(t);
+  }
   function fachfrage(f, frage) {
     if (!frage || persoenlich.test(frage)) return false;
     return (
-      extern.test(frage) ||
+      analysefrage(frage) || extern.test(frage) ||
       vergleich.test(frage) ||
       (vergleich.test(thema(f)) && /(?:andere|ähnlich|vergleichbar|üblich|standard|typisch|wie machen)/i.test(frage))
     );
@@ -24,6 +27,17 @@ globalThis.InterviewFragen = (() => {
     const web = /web(?:site|seite|design)|homepage|internetauftritt|relaunch/i.test(
       [frage, s.beschreibung, s.typ].join(' ')
     );
+    if (analysefrage(frage)) {
+      return web ? {
+        frage:'Bei welcher Aufgabe brauchen Besucher der Website heute am häufigsten Hilfe?',
+        tipp:'Ich würde mit den häufigsten Rückfragen beginnen. Wenn zum Beispiel viele Anrufe die Anfahrt betreffen, wäre eine gut sichtbare Wegbeschreibung ein erster Ansatz.',
+        vorschlaege:[]
+      } : {
+        frage:'Was funktioniert heute bereits so gut, dass du es beibehalten möchtest?',
+        tipp:'Ich würde zuerst festhalten, was sich in der Praxis bewährt hat. Daraus kann ich später Stärken und mögliche Verbesserungen ableiten.',
+        vorschlaege:[]
+      };
+    }
     if (web && /gestaltung|design|aussehen|farb|optik|layout|gestaltet|visuell|typografie/i.test(frage)) {
       return {
         frage: 'Welchen Eindruck soll eure Website beim ersten Besuch vermitteln?',
@@ -54,11 +68,16 @@ globalThis.InterviewFragen = (() => {
     const f = s.phasen.flatMap((p) => p.felder).find((x) => x.id === q.feld);
     if (!f || !Strategie.erlaubt(s, f) || !fachfrage(f, q.frage)) return false;
     q.fachthema = q.frage;
+    if (analysefrage(q.frage)) {
+      q.beobachtung = true;
+      if (f.wert && !f.gesperrt) q.teil = f.wert;
+    }
     Object.assign(q, orientierung(s, q.frage), { nachfrage: false, hilfe: false });
     delete q.erklaerung;
     if (!f.wert && !f.gesperrt) {
       f.beschreibung = q.frage;
-      if (vergleich.test(f.label)) f.label = 'Eigene Prioritäten';
+      if (q.beobachtung) f.label = 'Erfahrungen aus der Praxis';
+      else if (vergleich.test(f.label)) f.label = 'Eigene Prioritäten';
     }
     return true;
   }
@@ -233,6 +252,7 @@ globalThis.InterviewFragen = (() => {
     }
   }
   function erklaerung(s, f, q) {
+    if (q.beobachtung) return {text:'Eine eigene Beobachtung reicht. Die strategische Einordnung übernehme ich. Wenn du dazu keine Rückmeldung hast, kannst du die Frage auslassen.',beispiel:''};
     const b = bereich(s, f, q.teil);
     if (b && (b[0] === q.frage || (rollen.test(thema(f)) && /freig|frei\b|entscheid|letzte wort/i.test(q.frage))))
       return { text: b[1], beispiel: b[2] };
@@ -242,6 +262,7 @@ globalThis.InterviewFragen = (() => {
     hilfe,
     nachsehen,
     fachfrage,
+    analysefrage,
     vorbereiten,
     klar,
     passt,

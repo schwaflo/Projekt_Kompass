@@ -66,6 +66,7 @@ async function strategieFrage(prompt, schema, kind, extra = '') {
   return llm(prompt, schema, kind, {
     system: Strategie.auftrag(S, kind) + '\n' + extra,
     validieren: true,
+    ...(kind==='kurzkonzept' ? {think:false}:{}),
     temperature: kreativ ? kreativTemp() : kind === 'extrakt' ? 0.1 : 0.3
   });
 }
@@ -90,7 +91,7 @@ Aktuell (${cur.feld}): ${cur.frage}
 Antwort: ${antwort}`;
   const eintragen = `updates: Übernimm auch konkrete Teilantworten als wörtliche Ausschnitte in die passenden Felder. Bewahre Zahlen, Orte und Namen. Fixierte Felder nicht ändern.
 ${annahme ? 'Schlage für das aktuelle Feld eine begründete Annahme vor, keine erfundenen Fakten. antwort_vage=false.' : 'antwort_vage nur dann true, wenn eine bestimmte Angabe für die nächste Entscheidung fehlt. Wenn true, frage in naechste_frage mit derselben Feld-ID gezielt nur nach dieser Lücke. Eine genannte Zuständigkeit ist bereits eine konkrete Antwort.'}`;
-  const fragen = `Stelle unter naechste_frage genau eine kurze, konkrete Frage zum wichtigsten offenen Feld. Frage nur nach Zielen, Beobachtungen, Rahmenbedingungen oder Entscheidungen der Person. Leite Designempfehlungen und Fachwissen selbst als Impuls ab. Verlange niemals, dass die Person fremde Websites oder Marktdaten für dich analysiert. Alltagssprache, nur ein Gedanke, keine Fachwörter oder Sammelfragen. Greife ein Detail aus der letzten Antwort auf. Frage niemals pauschal nach einer konkreten Situation zu einem Feldnamen. Beispiel: Wenn die Lieferung der Inhalte bereits geklärt ist und noch die Freigabe fehlt, frage „Wer gibt die Inhalte vor der Veröffentlichung frei?“ Wähle die vorhandene Feld-ID. Bereits Geklärtes auslassen. Bei vager Antwort höchstens einmal zum selben Punkt nachhaken. Gib 2–3 unterschiedliche kurze Antwortbeispiele. Gibt es nichts mehr zu klären, lasse feld und frage leer.
+  const fragen = `Stelle unter naechste_frage genau eine kurze, konkrete Frage zum wichtigsten offenen Feld. Keine SWOT-Abfrage. Leite Chancen und Risiken später selbst ab. Frage nur nach Zielen, Beobachtungen, Rahmenbedingungen oder Entscheidungen der Person. Leite Designempfehlungen und Fachwissen selbst als Impuls ab. Verlange niemals, dass die Person fremde Websites oder Marktdaten für dich analysiert. Alltagssprache, nur ein Gedanke, keine Fachwörter oder Sammelfragen. Greife ein Detail aus der letzten Antwort auf. Frage niemals pauschal nach einer konkreten Situation zu einem Feldnamen. Beispiel: Wenn die Lieferung der Inhalte bereits geklärt ist und noch die Freigabe fehlt, frage „Wer gibt die Inhalte vor der Veröffentlichung frei?“ Wähle die vorhandene Feld-ID. Bereits Geklärtes auslassen. Bei vager Antwort höchstens einmal zum selben Punkt nachhaken. Gib 2–3 unterschiedliche kurze Antwortbeispiele. Gibt es nichts mehr zu klären, lasse feld und frage leer.
 Bei antwort_vage=true bleibe beim selben Feld und lasse den Impuls weg. Optional impuls mit art und text: ein präziser nächster Schritt, eine Idee oder ein Einwand, maximal zwei Sätze. Keine Floskeln. Bei fehlendem Mehrwert leer lassen.`;
   if (kurz) {
     const { updates, antwort_vage, naechste_frage, impuls } = TURN_SCHEMA.properties;
@@ -294,7 +295,7 @@ Stelle in entscheidung eine einzige Frage, die nur die Person beantworten kann, 
   q.individuell = true;
 }
 async function fachfrageAbfangen() {
-  if (!InterviewFragen.vorbereiten(S)) return;
+  if (!InterviewFragen.vorbereiten(S) || S.aktuell.beobachtung) return;
   // Eine bereits verarbeitete Interviewantwort auch bei Abbruch der Beratung behalten.
   save();
   try {
@@ -309,4 +310,33 @@ function bittePruefen(eingetippt = false) {
   if (eingetippt) delete S.entwuerfe?.[q.feld];
   if (!S.model || ui.conn === 'fehlt') return modellDialog();
   run('Der Kompass entwickelt einen Vorschlag …', () => fachvorschlag(q));
+}
+
+// Nach einem Abbruch am Limit kein zweiter Vollentwurf. Die Kurzfassung
+// verwendet dieselbe Ergebnisansicht und übernimmt nur geprüfte Angaben.
+async function kurzkonzept() {
+  const basis = {ziel:S_STR,richtung:S_STR,idee:S_STR,grund:S_STR,risiko:S_STR,
+    schritte:{type:'array',minItems:1,maxItems:3,items:S_STR}};
+  let k;
+  try {
+    k=await strategieFrage(`Projekt: ${strategieAkte(true)}${konzeptKontext()}
+Erstelle eine Kurzfassung. Eine Richtung, ein konkreter Vorschlag, eine Begründung, ein Risiko und bis zu drei umsetzbare Schritte. Pro Feld ein kurzer Satz. Keine erfundenen Fakten.`,
+      {type:'object',properties:basis,required:Object.keys(basis)},'kurzkonzept');
+  } catch(e) {
+    if (!e.limit) throw e;
+    if (S.ergebnis) throw new Error('Auch die Kurzfassung erreichte das Limit. Dein bisheriges Konzept bleibt erhalten.');
+  }
+  const fakt=id=>activeFields().find(f=>f.id===id && f.status==='bestaetigt')?.wert;
+  const ziel=fakt('ziel')||k?.ziel||'Ziel noch festlegen';
+  const idee=k?.idee||S.beschreibung;
+  const name=k?.richtung||'Arbeitsstand';
+  const schritte=k?.schritte||['Die offenen Punkte in der Projektakte prüfen','Einen ersten umsetzbaren Schritt festlegen'];
+  const hinweis=k?'Kurzfassung nach erreichtem Ausgabelimit. Eine Strategie ohne zusätzliche Gestaltungsvarianten.':'Die KI erreichte erneut das Limit. Hier siehst du nur deine Projektangaben und allgemeine nächste Schritte.';
+  ui.notice=hinweis;
+  return {titel:S.titel,kurzbeschreibung:hinweis+' '+S.beschreibung,ziel_in_einem_satz:ziel,
+    zielgruppe_kurz:fakt('zielgruppe')||'Noch offen',kernbotschaft:idee,erfolg_messbar:fakt('erfolg')||'Noch offen',
+    strategien:[{name,idee,umsetzung:schritte,staerke:k?.grund||'Nicht bewertet',risiko:k?.risiko||'Nicht bewertet'}],
+    empfehlung:{strategie:name,begruendung:k?.grund||'Keine Bewertung verfügbar.'},
+    naechste_schritte:schritte.map(schritt=>({schritt,detail:''})),risiken:k?.risiko?[k.risiko]:[],
+    offene_fragen:openFields().map(f=>f.label),leitfarbe:'#2F4BD8',schlagworte:[]};
 }
