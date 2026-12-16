@@ -1152,6 +1152,7 @@ code.cmd{display:block;font-size:.76rem;background:var(--surface);border:1px sol
       Projekt-Kompass
     </div>
     <div class="spacer"></div>
+    <button class="btn tiny ghost" data-chat="more" hidden>Erweitert</button>
     <button class="btn tiny" data-studio="">Strategiestudio</button>
     <button class="btn ghost tiny" id="bildBtn">Bild-Design</button>
     <button class="btn ghost tiny" id="praesBtn">Präsentation</button>
@@ -1355,7 +1356,7 @@ const phaseOf = id => S.phasen.find(p => p.felder.some(f => f.id === id));
 const isOpen = f => f && Strategie.erlaubt(S,f) && (!f.wert || f.status === 'pruefen' || f.status === 'leer');
 const openFields = () => activeFields().filter(isOpen);
 function uniqueId(base) { let id = slug(base), n = 2; const ids = new Set(allFields().map(f => f.id)); while (ids.has(id)) id = slug(base) + '_' + n++; return id; }
-function progress() { const a = activeFields(); if (!a.length) return 0; return Math.round(100 * a.filter(f => !isOpen(f)).length / a.length); }
+function progress() { if (S.screen==="start" && S.chat && window.KurzChat) return KurzChat.progress(S.chat); const a = activeFields(); if (!a.length) return 0; return Math.round(100 * a.filter(f => !isOpen(f)).length / a.length); }
 function addLog(text, grund) { S.log.unshift({ text, grund: grund || '', zeit: Date.now() }); S.log = S.log.slice(0, 40); }
 function makeField(raw, phaseId) {
   return { id: uniqueId(raw.id || raw.label), label: raw.label || raw.id, beschreibung: raw.beschreibung || '', kern: !!raw.kern, wert: '', status: 'leer', gesperrt: false, skipped: false, phase: phaseId };
@@ -1770,7 +1771,7 @@ function startProject() {
     const k = S.komplexitaet;
     const prompt = `PROJEKTBESCHREIBUNG DER PERSON:
 """${text}"""
-${S.notizen.some(n=>n.studio)?'Einträge aus dem Strategiestudio (Ideen sind Vorschläge, nur Entscheidungen sind festgelegt): '+JSON.stringify(S.notizen.filter(n=>n.studio).slice(-4).map(n=>[n.art,Strategie.clip(n.text,240)])):''}
+${S.notizen.some(n=>n.studio||n.chat)?'Einträge aus dem Projekt (Ideen sind Vorschläge, nur Entscheidungen sind festgelegt): '+JSON.stringify(S.notizen.filter(n=>n.studio||n.chat).slice(-5).map(n=>[n.art,Strategie.clip(n.text,240)])):''}
 
 GEWÄHLTE KOMPLEXITÄT: ${k === 'auto' ? 'automatisch – schlage selbst passend vor' : k}
 
@@ -2122,7 +2123,7 @@ function renderConn() {
   $('#connPill').title = ui.busy ? 'Nach dem laufenden Aufruf wechseln' : 'KI-Modell und Server ändern · '+ (S.model || ANBIETER[S.provider].name);
   $('#connPill').setAttribute('aria-label', 'KI-Modell und Server ändern, '+t.textContent);
   $('#newBtn').disabled = $('#projBtn').disabled = ui.busy;
-  $('#newBtn').hidden = S.screen === 'start' && !S.studioId;
+  $('#newBtn').hidden = S.screen === 'start' && !S.studioId && !S.chat;
   $('#saveBtn').hidden = !hasProject();
   $('#saveBtn').textContent = S.projektId ? 'Speichern' : 'Projekt speichern';
 }
@@ -2130,7 +2131,14 @@ function renderConn() {
 function render() {
   renderConn();
   const app = $('#app');
-  if (S.screen === 'start') { app.innerHTML = viewStart(); aktualisiereStartModell(); }
+  const simple = S.screen==='start' && window.KurzChat && !S.advanced;
+  document.body.classList.toggle('simpleChat',!!simple);
+  const more=$('[data-chat="more"]');
+  more.hidden=S.screen!=='start'||!window.KurzChat;
+  more.textContent=simple?'Erweitert':'Zur geführten Analyse';
+  more.disabled=ui.busy;
+  if (simple) app.innerHTML=KurzChat.view(S);
+  else if (S.screen === 'start') { app.innerHTML = viewStart(); aktualisiereStartModell(); }
   else if (S.screen === 'interview') app.innerHTML = viewInterview();
   else if (S.screen === 'modul') app.innerHTML = viewModule();
   else if (S.screen === 'design') app.innerHTML = viewDesign();
@@ -4738,6 +4746,7 @@ checkServer();
 loadAssets().then(() => { if (['design', 'result'].includes(S.screen)) render(); });
 loadProjectList().then(() => { if (S.screen === 'start') render(); });
 </script>
+<script type="module" src="strategie/chat.js"></script>
 <script type="module" src="praesentation/ui.js"></script>
 <script type="module" src="bildanalyse/ui.js"></script>
 </body>

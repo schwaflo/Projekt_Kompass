@@ -216,6 +216,7 @@ try {
   assert.deepEqual(await page.locator('.nein').allInnerTexts(), []);
   for (const mlx of [false, true]) {
     await page.goto(mlx ? 'http://mlx.local/' : url);
+    await click('[data-chat=more]');
     await page.waitForSelector('#direktModell:enabled');
     if (mlx) {
       await click('#connPill');
@@ -492,7 +493,7 @@ try {
   await click('.top [data-studio]');
   assert.match(await studio.locator('.entry').innerText(),/Öffnungszeiten/);
   await click('#studioDialog button');
-  await page.evaluate(()=>{ S=freshState(S); render(); });
+  await page.evaluate(()=>{ S=freshState(S); S.advanced=true; render(); });
   await click('.top [data-studio]');
   assert.match(await studio.locator('.walk').innerText(),/Ausprobieren/i);
   await click('#studioDialog button');
@@ -502,6 +503,46 @@ try {
   assert.equal(await studio.locator('.entry').count(),0);
   assert.equal(logs.length,callsBefore);
   console.log('Strategiestudio im Projekt bestanden');
+  await click('#studioDialog button');
+  // Einfacher Weg von der Idee zur fertigen Zusammenfassung
+  await page.evaluate(()=>{ S=freshState(S); ui.notice=null; render(); });
+  const send=async text=>{
+    await page.fill('#chatForm textarea',text);
+    await page.press('#chatForm textarea','Enter');
+  };
+  await snap('chat-start');
+  await send('Wir möchten unsere Website in Webflow neu gestalten.');
+  await send('Wer soll die Pflege der Inhalte übernehmen?');
+  assert.equal(await page.innerText('.chatFlow h1'),'Zuständigkeiten klären');
+  await click('[data-chat="choose:raci"]');
+  await send('Öffnungszeiten aktualisieren');
+  await page.fill('#chatForm textarea','Verwaltung');
+  await page.reload();
+  await page.waitForSelector('#chatForm');
+  assert.equal(await page.inputValue('#chatForm textarea'),'Verwaltung');
+  await snap('chat-step');
+  await send('Verwaltung');
+  await click('[data-chat=back]');
+  await send('Redaktion');
+  await send('Leitung');
+  assert.match(await page.innerText('.chatResult'),/Redaktion/);
+  assert.doesNotMatch(await page.innerText('.chatResult'),/Verwaltung/);
+  await snap('chat-summary');
+  await page.setViewportSize({width:390,height:844});
+  await snap('chat-mobile');
+  await click('[data-chat=back]');
+  await click('[data-chat=skip]');
+  assert.match(await page.innerText('.chatResult'),/Noch offen/);
+  assert.equal(logs.length,callsBefore);
+  await click('[data-chat=back]');
+  await send('Vereinsleitung');
+  const [exported] = await Promise.all([page.waitForEvent('download'),click('[data-chat=download]')]);
+  assert.match(await fs.readFile(await exported.path(),'utf8'), /Vereinsleitung/);
+  await click('[data-chat=more]');
+  assert(await page.evaluate(()=>S.notizen.some(n=>n.chat && n.text.includes('Vereinsleitung'))));
+  await click('[data-chat=more]');
+  assert.match(await page.innerText('.chatResult'),/Vereinsleitung/);
+  console.log('Geführter Chat und Export bestanden');
   assert.equal(errors.length, 0);
 } catch (e) {
   console.error(e);

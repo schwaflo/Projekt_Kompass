@@ -1,5 +1,12 @@
 # Projekt-Kompass
 
+## Geführte Projektanalyse
+
+Die Website startet für neue Projekte mit einer einzigen Frage. Beschreibe dein Vorhaben, beantworte eine Rückfrage und wähle den vorgeschlagenen oder einen alternativen Ansatz. Der Kompass führt dich mit drei bis vier Fragen zur Zusammenfassung. Du kannst Antworten ändern, Punkte offenlassen und das Ergebnis als Text herunterladen.
+
+Die Kurzversion arbeitet regelbasiert mit der Strategiebibliothek. Sie braucht kein KI-Modell. Der aktuelle Stand bleibt im Browser. Über **Erweitert** erreichst du das bisherige KI-Interview und die weiteren Werkzeuge. Bei einem abgeschlossenen Kurzgespräch übernimmt der Kompass die Antworten als Projektbeobachtungen in die erweiterte Ansicht.
+
+
 Aus einem Satz entwickelt der Projekt-Kompass mit dir ein Umsetzungskonzept. Du kannst direkt mit einer geführten Analyse beginnen oder zuerst verschiedene Ideen mit einem ersten Versuch entwickeln. Für Gestaltungsprojekte gibt es zusätzlich das Design-Studio. Der Präsentationsgenerator übernimmt die Projektakte.
 
 **Die App läuft im Browser.** Projekte liegen in deinem Browser. Anfragen gehen direkt an den ausgewählten KI-Server. Bei einem Cloud-Modell werden auch die mitgegebenen Projektinformationen an den Anbieter übertragen.
