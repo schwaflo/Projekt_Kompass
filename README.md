@@ -171,3 +171,15 @@ OLLAMA_ORIGINS="https://<dein-name>.github.io" ollama serve
 ## Browser-Test für den Designstrategen
 
 Öffne `/tests/` über den lokalen Webserver für die Tests im Browser. Der optionale Ablauf-Test `node tests/strategie.browser.mjs` benötigt Google Chrome und `playwright-core` (z. B. `npm install --no-save --package-lock=false playwright-core`). Er führt die Browser-Suite aus und simuliert dann Ollama und MLX in einem isolierten Browserprofil. Er prüft unter anderem Modellwechsel im laufenden Projekt, Abbruch, Überarbeitung, Speicherung und Mobilansicht. Er bewertet keine echten Modellantworten.
+
+## Strategiestudio
+
+Öffne **Strategiestudio** in der Kopfzeile oder [studio/](studio/). Das Studio läuft auf der statischen Website ohne KI, API-Schlüssel oder Build. Das Museumsbeispiel hat fiktive Bewertungen. Klicke auf einen Punkt der Kurve, ändere die Bewertung und beobachte den Hinweis im Projektbegleiter.
+
+- **Neues Projekt** startet mit einer kurzen Beschreibung. Alternativ über den Projektnamen **Aktuelle Analyse übernehmen** wählen. Das Studio kopiert die Beschreibung, bestätigte Angaben und Entscheidungen aus dem aktuellen Kompass im selben Browser. Spätere Änderungen werden nicht synchronisiert.
+- **Bibliothek** empfiehlt Methoden anhand deutscher Schlüsselbegriffe, Kombinationen von Projektsignalen und getroffenen Entscheidungen. Zum Beispiel erhält bei Website und Zuständigkeit die Rollenklärung Vorrang. Die Auswahl ist jederzeit manuell änderbar.
+- **Ideenspeicher** sammelt Vorschläge je Projekt. „Ideen vergleichen“ kopiert sie als unbewertete Alternativen. Beim Bewerten gelten Werte von 1 bis 5. Die Matrix sortiert nach Wirkung minus Aufwand, die Risikobewertung nach Eintritt mal Schaden. Diese Regeln sind Orientierungshilfen. Fehlende Werte bleiben offen.
+- **Arbeitsfläche** zeigt die Grafik der gewählten Methode. Über die seitlichen Schalter der Kopfzeile lassen sich Navigation und Begleiter ausblenden. Auf breiten Bildschirmen ändert der Regler die Breite des Begleiters.
+- **SVG** exportiert eine einzelne Grafik mit Projektnamen. **Konzept** fasst die Einträge zusammen und lässt sich über den Druckdialog als PDF sichern. Alle Projekte bleiben lokal im Browser unter `kompass.studio.1`. Wer die Websitedaten löscht, verliert sie.
+
+Methodenbeschreibungen liegen in `strategie/methoden.js`, Auswahlregeln, Arbeitsschritte und Auswertung in `studio/library.js`, SVG-Grafiken in `studio/graphic.js`. Die Tests unter `tests/` benötigen für alle Importfälle einen Browser.
