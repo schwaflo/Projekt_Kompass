@@ -458,6 +458,50 @@ try {
     assert.match(await page.innerText('.hero'),mlx?/Projektangaben/:/Kurzfassung/);
     console.log(mlx ? 'MLX-Simulation bestanden' : 'Ollama-Simulation bestanden');
   }
+  // Vom laufenden Interview in den Workshop und zurück, ohne Modellaufruf.
+  const callsBefore = logs.length;
+  await page.evaluate(() => {
+    S = freshState(S);
+    S.screen = 'interview';
+    S.titel = 'Website';
+    S.beschreibung = 'Wer soll die Pflege der Website in Webflow übernehmen?';
+    S.phasen = [{id:'test',titel:'Planung',felder:[{id:'ziel',label:'Ziel',wert:'',status:'leer'}]}];
+    S.aktuell = {feld:'ziel',frage:'Was soll auf der Website einfacher werden?',vorschlaege:[]};
+    render();
+  });
+  await page.fill('#answer', 'Ein Entwurf');
+  const studio = page.frameLocator('#studioDialog iframe');
+  await click('.studioStart [data-studio]');
+  assert.equal(await studio.locator('h1').innerText(), 'Zuständigkeiten klären');
+  await snap('studio-einstieg');
+  await studio.locator('#firstRow').waitFor();
+  await studio.locator('[name=a]').fill('Öffnungszeiten aktualisieren');
+  await studio.locator('[name=b]').fill('Verwaltung');
+  await studio.locator('#firstRow .primary').click();
+  await studio.locator('.entry').click();
+  assert.equal(await studio.locator('dialog [name=b]').inputValue(),'Verwaltung');
+  await studio.locator('[data-do=close]').click();
+  await studio.locator('[data-do=take]').click();
+  await studio.locator('select').selectOption({label:'Entscheidung'});
+  await studio.locator('form .primary').click();
+  await page.waitForSelector('#studioDialog',{state:'hidden'});
+  assert.equal(await page.inputValue('#answer'),'Ein Entwurf');
+  assert.match(await page.innerText('.fact-val'),/Verwaltung/);
+  assert.equal(await page.evaluate(()=>S.notizen[0].art),'Entscheidung');
+  await page.reload();
+  await click('.top [data-studio]');
+  assert.match(await studio.locator('.entry').innerText(),/Öffnungszeiten/);
+  await click('#studioDialog button');
+  await page.evaluate(()=>{ S=freshState(S); render(); });
+  await click('.top [data-studio]');
+  assert.match(await studio.locator('.walk').innerText(),/Ausprobieren/i);
+  await click('#studioDialog button');
+  await page.fill('#desc','Wir wollen Orientierung für Besucher am Eingang schaffen.');
+  await click('.studioStart [data-studio]');
+  assert.equal(await studio.locator('h1').innerText(),'Den Weg deiner Besucher verstehen');
+  assert.equal(await studio.locator('.entry').count(),0);
+  assert.equal(logs.length,callsBefore);
+  console.log('Strategiestudio im Projekt bestanden');
   assert.equal(errors.length, 0);
 } catch (e) {
   console.error(e);

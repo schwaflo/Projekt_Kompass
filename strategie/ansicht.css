@@ -146,3 +146,12 @@ html{scroll-padding-top:var(--kopfrand,82px)}
 .fachrat{background:var(--surface-2);border-left:3px solid var(--accent);border-radius:10px;padding:14px 16px;margin-bottom:20px;line-height:1.55}
 .fachrat p{margin:4px 0 8px}
 .fachrat .muted{font-size:.82rem}
+#studioDialog{padding:0;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;margin:0;border:0;background:#f7f8fb}
+#studioDialog[open]{display:flex;flex-direction:column}
+#studioDialog>div{display:flex;align-items:center;gap:12px;background:#202137;color:white;padding:10px 18px;font-size:14px}
+#studioDialog span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+#studioDialog button{background:#403d61;color:white;border:1px solid #676382;border-radius:8px;font:inherit;padding:5px 12px;cursor:pointer}
+#studioDialog iframe{border:0;width:100%;flex:1;min-height:0}
+body:has(#studioDialog[open]){overflow:hidden}
+.studioStart{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.studioStart p{margin:5px 0 10px}

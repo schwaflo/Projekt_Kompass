@@ -1152,7 +1152,7 @@ code.cmd{display:block;font-size:.76rem;background:var(--surface);border:1px sol
       Projekt-Kompass
     </div>
     <div class="spacer"></div>
-    <a class="btn tiny" href="./studio/">Strategiestudio</a>
+    <button class="btn tiny" data-studio="">Strategiestudio</button>
     <button class="btn ghost tiny" id="bildBtn">Bild-Design</button>
     <button class="btn ghost tiny" id="praesBtn">Präsentation</button>
     <button class="btn ghost tiny" id="projBtn">Projekte</button>
@@ -1166,10 +1166,12 @@ code.cmd{display:block;font-size:.76rem;background:var(--surface);border:1px sol
   <main id="app"></main>
 </div>
 
+<dialog id="studioDialog" aria-label="Strategiestudio"><div><span></span><button onclick="this.closest('dialog').close()">← Zurück zum Projekt</button></div></dialog>
 <dialog id="modellDialog" aria-labelledby="modellTitel"></dialog>
 <script src="strategie/kern.js"></script>
 <script src="strategie/methoden.js"></script>
 <script src="strategie/fragen.js"></script>
+<script src="strategie/studio.js"></script>
 <script src="strategie/agent.js"></script>
 <script src="strategie/ansicht.js"></script>
 <script src="strategie/modelle.js"></script>
@@ -1768,6 +1770,7 @@ function startProject() {
     const k = S.komplexitaet;
     const prompt = `PROJEKTBESCHREIBUNG DER PERSON:
 """${text}"""
+${S.notizen.some(n=>n.studio)?'Einträge aus dem Strategiestudio (Ideen sind Vorschläge, nur Entscheidungen sind festgelegt): '+JSON.stringify(S.notizen.filter(n=>n.studio).slice(-4).map(n=>[n.art,Strategie.clip(n.text,240)])):''}
 
 GEWÄHLTE KOMPLEXITÄT: ${k === 'auto' ? 'automatisch – schlage selbst passend vor' : k}
 
@@ -2119,7 +2122,7 @@ function renderConn() {
   $('#connPill').title = ui.busy ? 'Nach dem laufenden Aufruf wechseln' : 'KI-Modell und Server ändern · '+ (S.model || ANBIETER[S.provider].name);
   $('#connPill').setAttribute('aria-label', 'KI-Modell und Server ändern, '+t.textContent);
   $('#newBtn').disabled = $('#projBtn').disabled = ui.busy;
-  $('#newBtn').hidden = S.screen === 'start';
+  $('#newBtn').hidden = S.screen === 'start' && !S.studioId;
   $('#saveBtn').hidden = !hasProject();
   $('#saveBtn').textContent = S.projektId ? 'Speichern' : 'Projekt speichern';
 }
@@ -2207,6 +2210,10 @@ function viewStart() {
         ${Object.entries(KOMPLEX).map(([k, v]) => `<button data-k="${k}" aria-pressed="${S.komplexitaet === k}"><strong>${v.name}</strong><span>${v.info}</span></button>`).join('')}
       </div>
       <div class="actions"><button class="btn primary" id="go" ${ui.busy ? 'disabled' : ''}>Projekt analysieren</button><button class="btn" data-st="ideen">Ideen entwickeln</button></div>
+      <div class="studioStart small"><b>Mit einer Grafik weiterdenken</b>
+      <p>Schreibe oben einen Satz zu deinem Projekt. Das Strategiestudio schlägt dir dazu eine Übung vor, zum Beispiel Ideen vergleichen oder Zuständigkeiten klären. Ohne Eingabe kannst du ein Beispiel ausprobieren.</p>
+      <button class="linkbtn" data-studio="">Strategiestudio ohne KI öffnen →</button>
+      ${S.notizen.some(n=>n.studio)?'<details><summary>Aus dem Studio übernommen</summary>'+S.notizen.filter(n=>n.studio).map(n=>'<p>'+esc(n.art)+' · '+esc(n.text)+'</p>').join('')+'</details>':''}</div>
       ${ideenAnzeige()}
       ${ui.busy ? `<div class="live" id="live">${liveInner()}</div>` : ''}
       ${!ui.busy && ui.error ? statLine() : ''}
@@ -2311,6 +2318,7 @@ function viewSide() {
       `<button aria-pressed="${seite===id}" data-st="seite" data-id="${id}">${t}</button>`).join('')}</nav>
     ${seite==='methoden' ? methodenSeite() : seite==='notizen' ? notizEditor()+notizListe() : `
     ${anregung(StrategieMethoden.empfehlungen(S)[0])}
+    <div class="studioStart small"><b>Im Strategiestudio weiterarbeiten</b><p>Nutze deine bisherigen Antworten für eine Grafik. Deine offene Frage bleibt hier erhalten.</p><button class="linkbtn" data-studio="">Passende Übung öffnen →</button></div>
     ${kostenHinweis()}
     ${S.phasen.map(p => {
       const fs = p.felder.filter(f => Strategie.erlaubt(S,f)); if (!fs.length) return '';
@@ -2478,6 +2486,7 @@ function viewResult() {
   return `<section class="result" style="${hc ? `--hero:${hc};` : ''}--hero-on:${heroOn}">
     <div class="result-actions">
       <button class="btn" data-act="back">Zurück zum Interview</button>
+      <button class="btn" data-studio="">Konzept im Strategiestudio vertiefen</button>
       <button class="btn" data-act="md">Als Markdown speichern</button>
       <button class="btn" data-act="print">Drucken / als PDF</button>
       <button class="btn" data-st="weiter">Umsetzung begleiten ↓</button>
@@ -4205,7 +4214,7 @@ async function importProject(file) {
     const rec = JSON.parse(await file.text());
     if (rec.format !== 'projekt-kompass') throw new Error('Das ist keine Projekt-Kompass-Datei.');
     if (hasProject()) await saveProject(true);
-    rec.id = 'p' + Date.now().toString(36); rec.state.projektId = rec.id;
+    rec.id = 'p' + Date.now().toString(36); rec.state.projektId = rec.id; delete rec.state.studioId;
     try { await IDB.put(rec.id, rec, 'projekte'); } catch {}
     await applySnapshot(rec);
     toast(`„${rec.titel}“ importiert`);

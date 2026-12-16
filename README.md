@@ -174,9 +174,12 @@ OLLAMA_ORIGINS="https://<dein-name>.github.io" ollama serve
 
 ## Strategiestudio
 
-Öffne **Strategiestudio** in der Kopfzeile oder [studio/](studio/). Das Studio läuft auf der statischen Website ohne KI, API-Schlüssel oder Build. Das Museumsbeispiel hat fiktive Bewertungen. Klicke auf einen Punkt der Kurve, ändere die Bewertung und beobachte den Hinweis im Projektbegleiter.
+1. Beschreibe dein Projekt auf der Startseite des Kompasses und wähle **Strategiestudio ohne KI öffnen**. Im Interview findest du **Passende Übung öffnen** im Projektwissen. Ohne Projektbeschreibung öffnet sich ein Museumsbeispiel mit fiktiven Bewertungen.
+2. Folge der Einstiegsfrage. Wenn du etwa die Website-Pflege klären möchtest, erfasse eine Aufgabe, die ausführende Person und die Freigabe. Die Grafik wird direkt aus deinen Einträgen aufgebaut. Du kannst sie anklicken und bearbeiten.
+3. Über **Ins Projekt übernehmen** prüfst du den Text und speicherst ihn als Beobachtung, Idee, Risiko oder Entscheidung. Das Interview bleibt geöffnet. Bestehende Konzepte werden erst bei einer erneuten Generierung aktualisiert.
 
-- **Neues Projekt** startet mit einer kurzen Beschreibung. Alternativ über den Projektnamen **Aktuelle Analyse übernehmen** wählen. Das Studio kopiert die Beschreibung, bestätigte Angaben und Entscheidungen aus dem aktuellen Kompass im selben Browser. Spätere Änderungen werden nicht synchronisiert.
+Das Studio aktualisiert beim Öffnen die Beschreibung, bestätigte Angaben, Ideen und Entscheidungen aus dem Kompass. Die Grafiken liegen separat im selben Browser. Ein Export der Projektdatei enthält die übernommenen Notizen, aber keine Studio-Grafiken. Starte für ein anderes Vorhaben **Neues Projekt**. Im separat geöffneten [Studio](studio/) kannst du auch unabhängig vom Kompass arbeiten.
+
 - **Bibliothek** empfiehlt Methoden anhand deutscher Schlüsselbegriffe, Kombinationen von Projektsignalen und getroffenen Entscheidungen. Zum Beispiel erhält bei Website und Zuständigkeit die Rollenklärung Vorrang. Die Auswahl ist jederzeit manuell änderbar.
 - **Ideenspeicher** sammelt Vorschläge je Projekt. „Ideen vergleichen“ kopiert sie als unbewertete Alternativen. Beim Bewerten gelten Werte von 1 bis 5. Die Matrix sortiert nach Wirkung minus Aufwand, die Risikobewertung nach Eintritt mal Schaden. Diese Regeln sind Orientierungshilfen. Fehlende Werte bleiben offen.
 - **Arbeitsfläche** zeigt die Grafik der gewählten Methode. Über die seitlichen Schalter der Kopfzeile lassen sich Navigation und Begleiter ausblenden. Auf breiten Bildschirmen ändert der Regler die Breite des Begleiters.

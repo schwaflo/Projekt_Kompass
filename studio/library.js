@@ -152,7 +152,13 @@ export function evaluate(id, rows) {
 }
 export function recommend(p) {
   // Keine Ideen oder unbestätigten Modellannahmen als Projektbelege verwenden.
-  const texts = [p.brief, ...p.facts, ...p.decisions].filter(Boolean);
+  const texts = [
+    p.brief,
+    ...p.facts,
+    ...p.decisions,
+    ...(p.context?.facts || []),
+    ...(p.context?.decisions || []),
+  ].filter(Boolean);
   const eligible = Object.keys(library).filter((id) => id !== 'kosten' || !p.noCosts);
   const hits = new Map();
   for (const text of texts) {
@@ -254,10 +260,11 @@ export function recommend(p) {
         score: 10 + (hits.get(id)?.score || 0),
       });
   }
-  if (p.ideas.length >= 2 && !hits.get('matrix')?.reason)
+  const count = new Set([...p.ideas, ...(p.context?.ideas || [])]).size;
+  if (count >= 2 && !hits.get('matrix')?.reason)
     hits.set('matrix', {
       id: 'matrix',
-      kontext: p.ideas.length + ' gespeicherte Ideen zum Vergleichen',
+      kontext: count + ' gespeicherte Ideen zum Vergleichen',
       score: 4,
     });
   if (!hits.size) hits.set('jobs', { id: 'jobs', kontext: p.brief, score: 1 });

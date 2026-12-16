@@ -1,3 +1,4 @@
+import { steps, summary, tasks } from './guide.js';
 import { library, axes, advice, recommend, evaluate } from './library.js';
 import { graphic, esc as e } from './graphic.js';
 const paths = {
@@ -69,11 +70,40 @@ let p = db.projects[db.index],
   hidden = !!db.hidden,
   focused = false,
   saveError = false;
+const bridge = window.frameElement?.studio;
+const source = bridge?.project;
+if (source) {
+  let index = db.projects.findIndex((q) => q.sourceId === source.id);
+  if (index < 0) {
+    index = db.projects.push({ ...project(source.title, source.brief), sourceId: source.id }) - 1;
+  }
+  p = db.projects[(db.index = index)];
+  p.title = source.title;
+  p.brief = source.brief;
+  p.noCosts = source.noCosts;
+  p.context = { facts: source.facts, decisions: source.decisions, ideas: source.ideas };
+  const requested = bridge.method;
+  const previous = Object.keys(p.data).length && !(p.noCosts && p.active === 'kosten') && p.active;
+  select(
+    Object.hasOwn(library, requested) && !(p.noCosts && requested === 'kosten')
+      ? requested
+      : previous || recommend(p)[0].id,
+  );
+} else if (bridge) {
+  p = db.projects.find((q) => q.demo);
+  if (!p) {
+    p = sample();
+    db.projects.push(p);
+  }
+  db.index = db.projects.indexOf(p);
+  select('journey');
+}
+const ideasForProject = () => [...new Set([...p.ideas, ...(p.context?.ideas || [])])];
 const pages = {
-  work: ['Arbeitsfläche', 'grid'],
+  work: ['Grafik erstellen', 'grid'],
   ideas: ['Ideenspeicher', 'bulb'],
-  library: ['Bibliothek', 'book'],
-  concept: ['Konzept', 'doc'],
+  library: ['Methode wählen', 'book'],
+  concept: ['Ergebnisse ansehen', 'doc'],
 };
 const rows = () => p.data[p.active] || [];
 function save() {
@@ -93,37 +123,84 @@ function render() {
   document.body.className = (hidden || page !== 'work' ? 'wide ' : '') + (focused ? 'focus' : '');
   app.innerHTML = `<aside>
  <div class="brand">${icon('compass')}Kompass</div>
- <button class="project" data-do="projects"><i>${e(p.title.slice(0, 1).toUpperCase())}</i><span>${e(p.title)}</span>${icon('down')}</button>
+ <button class="project" data-do="${bridge ? 'context' : 'projects'}"><i>${e(p.title.slice(0, 1).toUpperCase())}</i><span>${e(p.title)}</span>${icon('down')}</button>
  <nav>${Object.entries(pages)
    .map(([id, [label, k]]) =>
-     menu(id, label + (id === 'ideas' && p.ideas.length ? ' · ' + p.ideas.length : ''), k, page === id),
+     menu(
+       id,
+       label + (id === 'ideas' && ideasForProject().length ? ' · ' + ideasForProject().length : ''),
+       k,
+       page === id,
+     ),
    )
    .join('')}</nav>
  <div class="smallcap">Im Projekt</div>
  <nav>${Object.keys(p.data)
    .filter((id) => id !== 'kosten' || !p.noCosts)
-   .map((id) => menu('method:' + id, library[id].title, '', page === 'work' && p.active === id))
-   .join('')}${btn('library', 'Methode wählen', 'add', 'nav')}</nav>
- <footer>${btn('new', 'Neues Projekt', 'add', 'nav')}<a href="../">${icon('back')} Projekt-Kompass</a></footer>
+   .map((id) => menu('method:' + id, tasks[id], '', page === 'work' && p.active === id))
+   .join('')}</nav>
+ <footer>${bridge ? btn('context', 'So funktioniert es', 'book', 'nav') + btn('back', 'Zurück zum Projekt', 'back', 'nav') : btn('new', 'Neues Projekt', 'add', 'nav') + '<a href="../">← Projekt-Kompass</a>'}</footer>
  </aside>
- <main><header>${btn('focus', 'Navigation umschalten', 'panel', 'square')}<button data-do="projects" class="crumb">${e(p.title)}</button><span class="sep">/</span><strong>${pages[page][0]}</strong>${p.demo ? '<span class="tag">Beispiel</span>' : ''}<em></em><small>${saveError ? 'Nicht gespeichert' : icon('check') + ' Lokal gespeichert'}</small>${btn('project', 'Projekt bearbeiten', 'edit', 'square')}${page === 'work' ? btn('toggle', 'Begleiter umschalten', 'panel', 'square') : ''}</header>
+ <main><header>${btn('focus', 'Menü', 'panel', 'outline')}<button data-do="${bridge ? 'context' : 'projects'}" class="crumb">${e(p.title)}</button><span class="sep">/</span><strong>${pages[page][0]}</strong>${p.demo ? '<span class="tag">Beispiel</span>' : ''}<em></em><small>${saveError ? 'Nicht gespeichert' : icon('check') + ' Lokal gespeichert'}</small>${bridge ? btn('context', 'Anleitung', 'book', 'outline') : btn('project', 'Projekt bearbeiten', 'edit', 'square')}${page === 'work' ? btn('toggle', hidden ? 'Tipps zeigen' : 'Tipps ausblenden', '', 'plain tips') : ''}</header>
  <div class="workspace"><section>${page === 'work' ? work(m) : page === 'ideas' ? ideas() : page === 'library' ? collection() : concept()}</section>
  ${page === 'work' ? coach(m) : ''}</div></main>`;
 }
 const head = (tag, title, buttons = '') =>
   `<div class="over">${tag}</div><div class="row heading"><h1>${e(title)}</h1><em></em>${buttons}</div>`;
 const entry = (r, i) =>
-  `<button class="entry" data-edit="${i}"><b class="number">${String(i + 1).padStart(2, '0')}</b><div><strong>${e(r.a)}</strong><p>${e(r.b || 'Noch offen')}</p></div><div>${e(r.c || 'Noch offen')}</div>${icon('edit')}</button>`;
+  `<button class="entry" data-edit="${i}"><b class="number">${String(i + 1).padStart(2, '0')}</b><div><strong>${e(r.a)}</strong><p>${e(r.b || 'Noch offen')}</p></div><div>${e(r.c || 'Noch offen')}</div><span class="editLabel">${icon('edit')} Bearbeiten</span></button>`;
+function context() {
+  const data = p.context;
+  return `<p>Wähle in der Bibliothek eine Methode für deine offene Frage. Trage auf der Arbeitsfläche deine Beobachtungen ein. Die Grafik und der nächste Schritt passen sich direkt an.</p>
+ ${data ? `<p>Unter „Ins Projekt übernehmen“ prüfst du den Text und bestimmst, wie er im Kompass abgelegt wird. Die Grafik bleibt im Studio.</p><h3>Aus dem Projekt-Kompass</h3><p>${e(p.brief)}</p>${[...data.facts, ...data.decisions, ...data.ideas].map((t) => '<blockquote>' + e(t) + '</blockquote>').join('')}` : '<p>Im Museum kannst du die Bewertungen ausprobieren. Gehe für dein eigenes Projekt zurück zum Kompass, beschreibe dein Vorhaben und öffne das Studio dort erneut.</p>'}`;
+}
+function walkthrough(m, list) {
+  const [question] = steps[m.id];
+  const hit = recommend(p).find((h) => h.id === m.id);
+  if (p.demo && m.id === 'journey')
+    return `<div class="walk"><div class="over">Zum Ausprobieren</div><h2>Wo verlieren die Gäste die Orientierung?</h2><p>Klicke auf das rote Gesicht bei „Orientierung“. Ändere das Erlebnis von 1 auf 4 und speichere. Schau, welche Station der Projektbegleiter jetzt empfiehlt.</p>${bridge ? btn('back', 'Eigenes Projekt im Kompass beschreiben', 'back', 'plain') : btn('new', 'Eigenes Projekt starten', 'add', 'plain')}</div>`;
+  if (!list.length)
+    return `<article class="canvas walk"><div class="over">${source ? 'Schritt 1 von 3' : 'Einstieg'} · ${e(m.title)}</div><h2>${e(hit?.frage || question)}</h2>
+ <p>${e(hit?.reason || m.why)}</p>
+ ${m.id === 'matrix' && ideasForProject().length ? btn('transfer', 'Gespeicherte Ideen zum Bewerten laden', 'grid', 'outline') : ''}
+ <form id="firstRow">${inputFields(m, p.drafts?.[m.id] || { values: [] })}
+ <div class="row"><button class="primary">Eintrag speichern und Grafik ansehen</button>${btn('library', 'Andere Methode wählen', '', 'plain')}</div></form>
+ <p>${source ? 'Im nächsten Schritt prüfst du die Grafik und wählst aus, was ins Projektwissen kommt.' : 'Du kannst danach weitere Einträge ergänzen.'}</p></article>`;
+  if (!source)
+    return '<p class="lead">Wähle unten einen Eintrag zum Bearbeiten. Über „Grafik herunterladen“ erhältst du eine SVG-Datei.</p>';
+  return `<div class="walk"><div class="over">Schritt 2 von 3 · Grafik prüfen</div><p>Klicke zum Ändern auf den Eintrag unter der Grafik. Über „Ins Projekt übernehmen“ kannst du den Text vor dem Speichern bearbeiten.</p>${btn('take', 'Ins Projekt übernehmen', 'check', 'primary')}</div>`;
+}
+function transfer(text) {
+  modal(
+    'Schritt 3 · Ins Projekt übernehmen',
+    '<p>Prüfe den Text für „' +
+      e(p.title) +
+      '“. Der Eintrag steht dem Kompass bei der nächsten Analyse zur Verfügung.</p><label>Speichern als<select name="kind"><option>Beobachtung</option><option>Idee</option><option>Entscheidung</option><option>Risiko</option></select></label>' +
+      field('text', 'Eintrag im Projektwissen', text, true, true),
+    (v) => {
+      if (!bridge.take(v.kind, v.text)) {
+        alert('Eintrag konnte nicht übernommen werden. Bitte prüfe den Browserspeicher.');
+        return false;
+      }
+    },
+  );
+  dialog.querySelector('textarea').rows = 8;
+  dialog.querySelector('form>.primary').textContent = 'Speichern und zurück zum Projekt';
+}
 function work(m) {
   const list = rows(),
     journey = m.id === 'journey';
   const { missing } = evaluate(m.id, list);
   return (
-    head(m.group, m.title, list.length ? btn('svg', 'SVG', 'save', 'outline') : '') +
-    `<p class="lead">${e(p.brief)}</p>
- <article class="canvas"><div class="row"><h2>${journey ? 'Erlebnisverlauf' : m.chart === 'Matrix' ? axes(m.id).join(' × ') : m.chart === 'Kosten' ? 'Kosten im ersten Jahr' : m.title}</h2><em></em><small>${list.length} ${journey ? (list.length === 1 ? 'Station' : 'Stationen') : list.length === 1 ? 'Eintrag' : 'Einträge'}${missing ? ' · ' + missing + ' offen' : ''}</small></div>
- ${list.length ? `<div class="scroll">${graphic(m.id, list, p.title)}</div>${journey ? '<div class="legend"><span>1 · Frustrierend</span><span>3 · Neutral</span><span>5 · Sehr gut</span></div>' : ''}` : `<div class="empty">${icon('layers')}<h2>${e(m.labels[0])} erfassen</h2><p>${e(m.guide)}</p>${btn('entry', 'Eintrag hinzufügen', 'add', 'primary')}</div>`}</article>
- ${m.id === 'matrix' && p.ideas.some((a) => !list.some((r) => r.a === a)) ? btn('transfer', 'Ideen zum Vergleich übernehmen', 'bulb', 'outline') : ''}
+    head(m.group, tasks[m.id], list.length ? btn('svg', 'Grafik herunterladen', 'save', 'outline') : '') +
+    `<p class="lead">${e(p.brief)}</p>${walkthrough(m, list)}
+ ${
+   list.length
+     ? `<article class="canvas"><div class="row"><h2>${journey ? 'Erlebnisverlauf' : m.chart === 'Matrix' ? axes(m.id).join(' × ') : m.chart === 'Kosten' ? 'Kosten im ersten Jahr' : m.title}</h2><em></em><small>${list.length} ${journey ? (list.length === 1 ? 'Station' : 'Stationen') : list.length === 1 ? 'Eintrag' : 'Einträge'}${missing ? ' · ' + missing + ' offen' : ''}</small></div>
+ <div class="scroll">${graphic(m.id, list, p.title)}</div>${journey ? '<div class="legend"><span>1 · Frustrierend</span><span>3 · Neutral</span><span>5 · Sehr gut</span></div>' : ''}</article>`
+     : ''
+ }
+ ${list.length && m.id === 'matrix' && ideasForProject().some((a) => !list.some((r) => r.a === a)) ? btn('transfer', 'Ideen zum Vergleich übernehmen', 'bulb', 'outline') : ''}
  ${
    list.length
      ? `<div class="row sub"><h2>${journey ? 'Stationen' : 'Einträge'}</h2><em></em>${btn('entry', journey ? 'Station hinzufügen' : 'Eintrag hinzufügen', 'add', 'primary')}</div>
@@ -137,15 +214,15 @@ function coach(m) {
     hit = hits.find((h) => h.id === m.id);
   const next = [...new Set([m.next, ...hits.map((h) => h.id)])].filter((id) => id !== m.id).slice(0, 3);
   const { first, missing } = evaluate(m.id, rows());
-  return `<aside class="guide"><input class="resize" type="range" min="265" max="435" aria-label="Breite des Begleiters" value="${db.width || 320}"><div class="row">${icon('compass')}<h2>Projektbegleiter</h2></div>
+  return `<aside class="guide"><label class="widthSetting">Breite der Tipps<input class="resize" type="range" min="265" max="435" aria-label="Breite des Begleiters" value="${db.width || 320}"></label><div class="row">${icon('compass')}<h2>Projektbegleiter</h2></div>
  <article class="tip"><div class="over">${icon('star')} Nächster Schritt</div>
  ${!missing && first && rows().length > 1 && m.id === 'journey' ? `<h3>${e(first.a)}</h3>` : ''}
- <p>${e(!rows().length && hit?.frage ? hit.frage : advice(m.id, rows()))}</p>
+ <p>${e(advice(m.id, rows()))}</p>
  ${first ? btn('edit:' + rows().indexOf(first), 'Eintrag bearbeiten', 'edit', 'plain') : ''}
  </article>
- <details open><summary>Warum diese Methode?</summary><p>${e(hit?.reason || m.why)}</p>${hit ? `<blockquote>${e(hit.kontext)}</blockquote>` : '<small>Manuell ausgewählt</small>'}</details>
- <details><summary>So gehst du vor</summary><p>${e(m.guide)}</p></details>
- <h4>Weiterarbeiten</h4>${next.map((id) => `<button class="suggest" data-do="method:${id}">${icon(library[id].chart === 'Matrix' ? 'grid' : 'layers')}<div><strong>${e(library[id].title)}</strong><p>${e(library[id].why)}</p></div>${icon('right')}</button>`).join('')}
+ <details ${rows().length ? 'open' : ''}><summary>Warum diese Methode?</summary><p>${e(hit?.reason || m.why)}</p>${hit ? `<blockquote>${e(hit.kontext)}</blockquote>` : '<small>Manuell ausgewählt</small>'}</details>
+ ${rows().length ? '<details><summary>So gehst du vor</summary><p>' + e(m.guide) + '</p></details>' : ''}
+ <h4>Weiterarbeiten</h4>${next.map((id) => `<button class="suggest" data-do="method:${id}">${icon(library[id].chart === 'Matrix' ? 'grid' : 'layers')}<div><strong>${e(tasks[id])}</strong><p>${e(library[id].why)}</p></div>${icon('right')}</button>`).join('')}
  ${btn('idea', 'Idee festhalten', 'bulb', 'outline')}${btn('decision', 'Entscheidung festhalten', 'check', 'outline')}</aside>`;
 }
 function collection() {
@@ -166,25 +243,28 @@ function collection() {
 }
 function card(id, context, reason) {
   const m = library[id];
-  return `<button data-do="method:${id}" class="card ${context ? 'chosen' : ''}"><small>${m.chart} ${icon('right')}</small><h3>${e(m.title)}</h3><p>${e(reason || m.why)}</p>${context ? `<blockquote>${e(context)}</blockquote>` : ''}</button>`;
+  return `<button data-do="method:${id}" class="card ${context ? 'chosen' : ''}"><small>${m.chart} ${icon('right')}</small><h3>${e(tasks[id])}</h3><p>${e(reason || m.why)}</p>${context ? `<blockquote>${e(context)}</blockquote>` : ''}</button>`;
 }
 function notes(arr, action) {
   return arr
-    .map((t, i) => `<button class="card" data-do="${action}:${i}">${icon('edit')} ${e(t)}</button>`)
+    .map(
+      (t, i) =>
+        `<div class="shareCard"><button class="card" data-do="${action}:${i}">${icon('edit')} ${e(t)}</button>${source ? btn('share:' + action + '-' + i, 'Ins Projekt übernehmen', 'back', 'plain') : ''}</div>`,
+    )
     .join('');
 }
 function ideas() {
   return (
     head('Sammlung', 'Ideenspeicher', btn('idea', 'Neue Idee', 'add', 'primary')) +
-    `<p class="lead">Sammle Varianten für ${e(p.title)}. Erst bei der Bewertung werden sie zu Optionen.</p><div class="cards">${notes(p.ideas, 'idea')}</div>` +
-    (p.ideas.length > 1 ? btn('transfer', 'Ideen vergleichen', 'grid', 'outline') : '')
+    `<p class="lead">Sammle Varianten für ${e(p.title)}. Erst bei der Bewertung werden sie zu Optionen.</p><div class="cards">${(p.context?.ideas || []).map((t) => '<div class="card">Aus dem Kompass · ' + e(t) + '</div>').join('')}${notes(p.ideas, 'idea')}</div>` +
+    (ideasForProject().length > 1 ? btn('transfer', 'Ideen vergleichen', 'grid', 'outline') : '')
   );
 }
 function concept() {
   return (
     head('Umsetzungskonzept', p.title, btn('print', 'Drucken / PDF', 'save', 'outline')) +
     `<p class="lead">${e(p.brief)}</p>
- <h2>Bestätigte Angaben</h2><div class="cards">${notes(p.facts, 'fact')}${btn('fact', 'Angabe ergänzen', 'add', 'outline')}</div>
+ ${p.context ? '<details><summary>Grundlage aus dem Projekt-Kompass</summary>' + context() + '</details>' : ''}<h2>Bestätigte Angaben</h2><div class="cards">${notes(p.facts, 'fact')}${btn('fact', 'Angabe ergänzen', 'add', 'outline')}</div>
  <h2>Entscheidungen</h2><div class="cards">${notes(p.decisions, 'decision')}${btn('decision', 'Entscheidung festhalten', 'add', 'outline')}</div>
  ${Object.entries(p.data)
    .filter(([id]) => id !== 'kosten' || !p.noCosts)
@@ -211,7 +291,7 @@ function modal(title, html, done) {
         return;
       }
     }
-    done(v);
+    if (done(v) === false) return;
     dialog.close();
     save();
     render();
@@ -247,35 +327,76 @@ function editProject(fresh) {
     },
   );
 }
+function inputFields(m, r) {
+  const examples = steps[m.id];
+  const labels =
+    m.id === 'raci'
+      ? ['Welche Aufgabe fällt an?', 'Wer übernimmt die Arbeit?', 'Wer gibt das Ergebnis frei?']
+      : m.labels;
+  return (
+    labels
+      .map(
+        (label, j) =>
+          `<label>${e(label)}${j ? '' : ' *'}<input type="text" name="${'abc'[j]}" placeholder="z. B. ${e(examples[j + 1])}" value="${e(r['abc'[j]])}" ${j ? '' : 'required'}></label>`,
+      )
+      .join('') +
+    axes(m.id)
+      .map((t, j) =>
+        m.id === 'kosten'
+          ? `<label>${t}<input name="v${j}" type="number" placeholder="Offen" min="0" step="0.01" value="${r.values[j] ?? ''}"></label>`
+          : `<label>${t}<select name="v${j}"><option value="">Noch nicht bewertet</option>${[1, 2, 3, 4, 5].map((v) => `<option value="${v}" ${v === r.values[j] ? 'selected' : ''}>${v} · ${(m.id === 'journey' ? ['Frustrierend', 'Schwierig', 'Neutral', 'Gut', 'Sehr gut'] : ['Sehr gering', 'Gering', 'Mittel', 'Hoch', 'Sehr hoch'])[v - 1]}</option>`).join('')}</select></label>`,
+      )
+      .join('') +
+    (m.id === 'raci'
+      ? `<details ${r.consult || r.inform ? 'open' : ''}><summary>Weitere Beteiligte ergänzen (optional)</summary>${field('consult', 'Wen fragst du vorab um Rat?', r.consult)}${field('inform', 'Wer braucht danach eine Nachricht?', r.inform)}</details>`
+      : '') +
+    '<small>* Pflichtfeld. Unbekannte Angaben kannst du offenlassen.</small>'
+  );
+}
+function fromFields(m, v) {
+  return {
+    a: v.a.trim(),
+    b: v.b.trim(),
+    c: v.c.trim(),
+    consult: v.consult,
+    inform: v.inform,
+    values: axes(m.id).map((_, j) => (v['v' + j] === '' ? null : Number(v['v' + j]))),
+  };
+}
+app.addEventListener('input', (event) => {
+  if (event.target.form?.id !== 'firstRow') return;
+  (p.drafts ||= {})[p.active] = fromFields(
+    library[p.active],
+    Object.fromEntries(new FormData(event.target.form)),
+  );
+  save();
+});
+app.addEventListener('submit', (event) => {
+  if (event.target.id !== 'firstRow') return;
+  event.preventDefault();
+  const first = fromFields(library[p.active], Object.fromEntries(new FormData(event.target)));
+  if (!first.a) {
+    event.target.elements.a.focus();
+    return;
+  }
+  rows().push(first);
+  if (p.drafts) delete p.drafts[p.active];
+  save();
+  render();
+  window.scrollTo(0, 0);
+});
 function edit(i) {
   const list = rows(),
     r = list[i] || { values: [] },
     m = library[p.active];
   modal(
     m.labels[0] + (list[i] ? ' bearbeiten' : ' hinzufügen'),
-    `<p>${e(m.guide)}</p>` +
-      m.labels.map((t, j) => field('abc'[j], t, r['abc'[j]], !j, !!j)).join('') +
-      axes(m.id)
-        .map(
-          (t, j) =>
-            `<label>${t}<input name="v${j}" type="number" placeholder="Offen" ${m.id === 'kosten' ? 'min="0" step="0.01"' : 'min="1" max="5" step="1"'} value="${r.values[j] ?? ''}"></label>`,
-        )
-        .join('') +
-      (m.id === 'raci'
-        ? field('consult', 'Einbeziehen', r.consult) + field('inform', 'Informieren', r.inform)
-        : '') +
+    inputFields(m, r) +
       (list[i]
         ? `<label>Position<input type="number" name="pos" min="1" max="${list.length}" value="${i + 1}" required></label>${btn('remove:' + i, 'Eintrag entfernen', '', 'plain')}`
         : ''),
     (v) => {
-      const entry = {
-        a: v.a,
-        b: v.b,
-        c: v.c,
-        consult: v.consult,
-        inform: v.inform,
-        values: axes(m.id).map((_, j) => (v['v' + j] === '' ? null : Number(v['v' + j]))),
-      };
+      const entry = fromFields(m, v);
       if (list[i]) list.splice(i, 1);
       list.splice(v.pos ? v.pos - 1 : list.length, 0, entry);
     },
@@ -284,6 +405,17 @@ function edit(i) {
 function act(action) {
   const [cmd, arg] = action.split(':'),
     i = Number(arg);
+  if (cmd === 'context') return modal('So funktioniert das Studio', context());
+  if (cmd === 'back') return bridge.close();
+  if (cmd === 'take' && source) return transfer(summary(library[p.active], rows(), axes(p.active)));
+  if (cmd === 'share' && source) {
+    const [type, n] = arg.split('-');
+    transfer(p[type + 's'][n]);
+    dialog.querySelector('select').value = { idea: 'Idee', decision: 'Entscheidung', fact: 'Beobachtung' }[
+      type
+    ];
+    return;
+  }
   if (cmd === 'close') return dialog.close();
   if (cmd === 'projects')
     return modal(
@@ -324,7 +456,7 @@ function act(action) {
   if (cmd === 'method') select(arg);
   if (cmd === 'transfer') {
     select('matrix');
-    for (const a of p.ideas)
+    for (const a of ideasForProject())
       if (!rows().some((r) => r.a === a)) rows().push({ a, b: '', c: '', values: [null, null] });
   }
   if (cmd === 'edit' || cmd === 'entry') return edit(i);

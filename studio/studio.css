@@ -697,3 +697,23 @@ textarea {
     display: none;
   }
 }
+.walk {margin:0 0 22px;padding:22px;border-radius:16px;background:#eeedfc;overflow-wrap:anywhere}
+.walk h2{margin-top:10px;font-size:23px;line-height:1.28}
+.walk p{margin:10px 0;color:#494965}
+.walk .plain{margin:12px}
+.example{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:15px;background:white;border-radius:12px;margin:20px 0;padding:16px;font-size:14px}
+.example strong{grid-column:1/-1;color:var(--accent)}
+.example small{margin-bottom:4px}
+form select{font:inherit;background:white;padding:10px;border:1px solid var(--line);border-radius:8px}
+.shareCard{display:grid;gap:6px}
+@media(max-width:720px){.walk{padding:16px}.walk .plain{margin-left:0}header .outline{font-size:12px;padding:6px}.example{gap:9px}}
+#firstRow{background:white;border:1px solid var(--line);border-radius:12px;padding:20px;margin-top:16px;text-align:left;gap:14px}
+#firstRow .row{flex-wrap:wrap}
+#firstRow .plain{margin:0}
+form details label{margin-top:12px}
+form input[type=text]{min-width:0;width:100%;font-size:15px}
+.widthSetting{font-size:12px;font-weight:450;color:var(--muted);gap:10px}
+.editLabel{color:var(--accent);font-size:13px;white-space:nowrap}
+@media(min-width:721px){.entry,.labels{grid-template-columns:32px 1.12fr 1fr 94px}}
+@media(max-width:1150px){.widthSetting{display:none}}
+@media(max-width:720px){.editLabel{grid-column:2}.walk label,.walk form{min-width:0}#firstRow{padding:14px}header .tips,header .tag{display:none}header .crumb{max-width:90px}}

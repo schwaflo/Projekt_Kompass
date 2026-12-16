@@ -102,7 +102,7 @@ function anregung(e) {
   if (!e) return '';
   return `<section class="empfehlung small"><div class="phase-title">Passend zu „${esc(e.kontext)}“</div>
     <h3>${esc(MODULE[e.id].name)}</h3><p>${esc(e.frage)}</p>
-    <div class="fact-tools"><button class="linkbtn" data-mod="${e.id}">Untersuchen</button><button class="linkbtn" data-st="merken" data-id="${e.id}">Merken</button><button class="linkbtn" data-st="ablehnen" data-id="${e.id}">Ausblenden</button></div></section>`;
+    <div class="fact-tools"><button class="linkbtn" data-mod="${e.id}">Mit KI untersuchen</button>${StrategieMethoden.katalog[e.id]?'<button class="linkbtn" data-studio="'+e.id+'">Als Grafik erarbeiten</button>':''}<button class="linkbtn" data-st="merken" data-id="${e.id}">Merken</button><button class="linkbtn" data-st="ablehnen" data-id="${e.id}">Ausblenden</button></div></section>`;
 }
 function methodenSeite() {
   const rec = StrategieMethoden.empfehlungen(S);
