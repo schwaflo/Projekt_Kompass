@@ -13,6 +13,7 @@ page.on('pageerror', (err) => {
   errors.push(err.message);
   console.log('error', err.message, err.stack);
 });
+let grenzen = [], verbrauch = [];
 let fail = false,
   rev = 0;
 function reply(req, oa) {
@@ -26,6 +27,11 @@ function reply(req, oa) {
     frage: 'Wer findet den Empfang besonders schwer?',
     vorschlaege: ['Gäste ohne Ortskenntnis', 'Externe Lieferanten']
   };
+  if (props.richtung) {
+    const data=req.postDataJSON();
+    verbrauch.push([data.options?.num_predict ?? data.max_tokens,data.think]);
+    return {ziel:'Einstieg erleichtern',richtung:'Navigation',idee:'Direkteinstieg',grund:'Kurze Wege',risiko:'Ablenkung',schritte:['Weg prüfen']};
+  }
   if (props.entscheidung)
     return {
       empfehlung:
@@ -139,6 +145,14 @@ await page.route('**/*', async (r) => {
           : { models: [{ name: 'antwort-test' }, { name: 'zweites-modell' }] }
       });
     if (p.endsWith('chat') || p.endsWith('completions')) {
+      if (grenzen.length) {
+        const typ=grenzen.shift(), data=req.postDataJSON();
+        verbrauch.push([data.options?.num_predict ?? data.max_tokens,data.think]);
+        const msg=typ==='denken'?{thinking:'Weiter prüfen. '.repeat(180)}:{content:'{"titel":"Test'};
+        const reason=typ==='denken'?'stop':'length';
+        return r.fulfill({headers,contentType:oa?'text/event-stream':'application/x-ndjson',
+          body:(oa?'data: '+JSON.stringify({choices:[{delta:{content:msg.content,reasoning_content:msg.thinking},finish_reason:reason}]}):JSON.stringify({message:msg,done:true,done_reason:reason}))+'\n'});
+      }
       const content = JSON.stringify(reply(req, oa));
       return r.fulfill({
         headers,
@@ -382,6 +396,22 @@ try {
     await click('[data-act=send]');
     await idle();
     assert.equal(await page.evaluate(() => findField('wettbewerb').wert), 'Eine Grabstätte finden');
+    await page.evaluate(()=>{
+      S.think=false; ui.denktImmer={[S.model]:true};
+      S.phasen[0].felder.push({id:'swot',label:'SWOT',wert:'',status:'leer'});
+      S.aktuell={feld:'swot',frage:'Was sind die Chancen der aktuellen Website?',vorschlaege:['Moderne Technik'],nachfrage:true};
+      render();
+    });
+    assert.match(await page.innerText('.question'),/Aufgabe/);
+    verbrauch=[]; grenzen=['denken'];
+    await page.fill('#answer','Besucher suchen den Eingang.');
+    await click('[data-act=send]'); await idle();
+    assert.equal(await page.evaluate(()=>findField('swot').wert),'Besucher suchen den Eingang.');
+    assert.equal(verbrauch.length,1);
+    verbrauch=[]; grenzen=mlx?['limit','limit']:['limit'];
+    await click('[data-act=result]'); await idle();
+    assert.deepEqual(verbrauch,[[3600,mlx?undefined:false],[1250,mlx?undefined:false]]);
+    assert.match(await page.innerText('.hero'),mlx?/Projektangaben/:/Kurzfassung/);
     console.log(mlx ? 'MLX-Simulation bestanden' : 'Ollama-Simulation bestanden');
   }
   assert.equal(errors.length, 0);
