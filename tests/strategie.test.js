@@ -121,19 +121,18 @@ const beteiligte = () => ({
 const lieferant = 'Die Friedhofsverwaltung liefert die Inhalte';
 const vorher = 'Kannst du für „Stakeholder“ eine konkrete Situation beschreiben?';
 
-test('Interview: unklare Nachfrage und Sammelfrage werden auf die fehlende Freigabe eingegrenzt', () => {
+test('Interview: unklare Nachfrage und Sammelfrage brauchen einen neuen Modellentwurf', () => {
   const f = beteiligte(),
     s = neu([f]);
   assert(!fragen.klar(vorher) && !fragen.klar(f.beschreibung));
-  gleich(fragen.ersatz(s, f).frage, 'Wer hat bei diesem Projekt das letzte Wort?');
+  assert(fragen.auftrag(f).formulieren);
   for (const nf of [
     { feld: 'ziel', frage: 'Was ist das Ziel?' },
     { feld: f.id, frage: 'Wer liefert die Inhalte?' },
     { feld: f.id, frage: vorher }
   ]) {
     const q = fragen.nachfrage(s, f, { feld: f.id }, lieferant, nf);
-    gleich(q.frage, 'Wer gibt die Inhalte vor der Veröffentlichung frei?');
-    assert(!q.frage.includes('Stakeholder'));
+    assert(q.formulieren && !q.frage && q.feld === f.id);
   }
 });
 test('Interview: eine gezielte Nachfrage des Modells bleibt erhalten, eine zweite entfällt', () => {
@@ -171,9 +170,9 @@ test('Interview: alte Rückfrage behält Teilantwort und echte Entwürfe', () =>
   gleich(s.entwuerfe.stakeholder, 'Die Leiterin');
   assert(fragen.erklaerung(s, f, s.aktuell).text.includes('wer die Inhalte liefert'));
 });
-test('Interview: unbekannte Themen behalten die erste Einzelfrage', () => {
+test('Interview: unbekannte Themen erhalten keine abgeschnittene Sammelfrage', () => {
   const f = { id: 'transport', label: 'Transport', beschreibung: 'Wo steht der Anhänger, wer fährt ihn?' };
-  gleich(fragen.ersatz(neu([f]), f).frage, 'Wo steht der Anhänger?');
+  gleich(fragen.auftrag(f).frage, '');
 });
 
 test('Interview: fremde Seiten einordnen, Wünsche zu Vorbildern beim Nutzer belassen', () => {
@@ -229,14 +228,13 @@ test('Interview: alte Recherchebitte aus der Projektakte nehmen und echte Antwor
   assert(!fragen.vorbereiten(s));
 });
 
-test('Interview: alte Rahmen-Frage beim Laden durch konkrete Vorgabe ersetzen', () => {
+test('Interview: alte Rahmen-Frage beim Laden zur Neuformulierung vormerken', () => {
   const f = { id: 'rahmen', label: 'Rahmen', beschreibung: 'Vorgaben und Einschränkungen' };
   const s = neu([f]);
   s.aktuell = { feld: f.id, frage: 'Was soll bei „Rahmen“ am Ende feststehen?', erklaerung: {text:'alt'} };
   assert(!fragen.passt(s, s.aktuell));
   fragen.reparieren(s);
-  gleich(s.aktuell.frage, 'Welche feste Vorgabe müssen wir bei der Umsetzung beachten?');
-  assert(!s.aktuell.erklaerung && fragen.erklaerung(s, f, s.aktuell).text.includes('Termin'));
+  assert(s.aktuell.formulieren && !s.aktuell.frage && !s.aktuell.erklaerung);
 });
 test('Interview: Rückfrage zur Werbung direkt erklären', () => {
   const q = { frage: 'Wie wird die neue Website beworben?' };
@@ -250,4 +248,16 @@ test('Interview: Sammelantworten nur bei passender Anzahl auflösen', () => {
   gleich(fragen.auswahl(q, 'Beide'), 'Beide');
   gleich(fragen.auswahl(q, 'Alle drei außer Gäste'), 'Alle drei außer Gäste');
   gleich(fragen.auswahl({}, 'Alle drei'), 'Alle drei');
+});
+test('Interview: Projektbezug kommt aus Angaben, nicht aus Feldnamen oder Annahmen', () => {
+  const f = {id:'technik',label:'Webflow',wert:'Webflow',status:'annahme'};
+  const s = neu([f]);
+  const q = {frage:'Wer darf Änderungen in Webflow veröffentlichen?'};
+  assert(!fragen.bezogen(s,q,'Webflow'));
+  f.status = 'bestaetigt';
+  assert(fragen.bezogen(s,q,'Webflow'));
+  assert(!fragen.bezogen(s,q,'Empfang'));
+  assert(!fragen.bezogen(s,{frage:'Was ist das Ziel des Projekts?'}));
+  s.verlauf.push(q);
+  assert(!fragen.bezogen(s,q));
 });

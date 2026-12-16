@@ -27,6 +27,12 @@ function reply(req, oa) {
     frage: 'Wer findet den Empfang besonders schwer?',
     vorschlaege: ['Gäste ohne Ortskenntnis', 'Externe Lieferanten']
   };
+  if (props.bezug) {
+    if (prompt.includes('Webflow')) return {
+      bezug:'Webflow', frage:'Wer darf nach dem Start in Webflow Änderungen veröffentlichen?', vorschlaege:[]
+    };
+    return {bezug:'Empfang', frage:'Woran erkennt ihr, dass Gäste den Empfang ohne Hilfe finden?', vorschlaege:[]};
+  }
   if (props.richtung) {
     const data=req.postDataJSON();
     verbrauch.push([data.options?.num_predict ?? data.max_tokens,data.think]);
@@ -261,6 +267,8 @@ try {
     await idle();
     await snap('antwort');
     assert.equal(await page.evaluate(() => S.aktuell.feld), 'ziel');
+    assert.match(await page.innerText('.question'), /Gäste den Empfang/);
+    assert(logs.at(-1).prompt.includes('Gäste ohne Ortskenntnis'));
     assert.equal(await page.evaluate(() => S.verlauf.length), 1);
     assert.equal(await page.evaluate(() => modellProfil().kurz), mlx);
     assert(logs.at(-1).system.includes('Experimentell'));
@@ -330,6 +338,27 @@ try {
     await page.waitForSelector('.frageHilfe[aria-expanded=true]');
     assert.equal(logs.length, vorHilfe);
     assert.deepEqual(await page.evaluate(() => [S.verlauf.length, S.aktuell.feld, activeFields()[0].wert]), [0, 'marketing', '']);
+    await page.evaluate(() => {
+      S.beschreibung = 'Relaunch in Webflow';
+      const f = activeFields()[0];
+      f.label = 'Rahmen';
+      S.aktuell = {feld:f.id, frage:'Was soll am Ende feststehen?', vorschlaege:[]};
+      save();
+    });
+    await page.evaluate(() => run('Test', () => frageAbschliessen()));
+    assert.match(await page.innerText('.question'), /Webflow/);
+    await page.fill('#answer', 'Die Redaktion');
+    await click('[data-act=umformulieren]');
+    await idle();
+    assert.equal(await page.inputValue('#answer'), 'Die Redaktion');
+    assert.equal(await page.evaluate(() => S.verlauf.length), 0);
+    await page.evaluate(() => {
+      S.beschreibung = 'Relaunch im eigenen CMS';
+      S.aktuell = frageAuftrag(activeFields()[0]);
+      return run('Test', () => frageAbschliessen());
+    });
+    assert.equal(await page.locator('.question').count(), 0);
+    assert.equal(await page.locator('[data-act=frageNeu]').count(), 1);
     // Reproduziert das gespeicherte Interview aus dem gemeldeten Fall.
     await page.evaluate(() => {
       S = freshState(S);

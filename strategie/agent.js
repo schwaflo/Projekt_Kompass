@@ -66,7 +66,7 @@ async function strategieFrage(prompt, schema, kind, extra = '') {
   return llm(prompt, schema, kind, {
     system: Strategie.auftrag(S, kind) + '\n' + extra,
     validieren: true,
-    ...(kind==='kurzkonzept' ? {think:false}:{}),
+    ...(kind==='kurzkonzept' || kind==='interviewfrage' ? {think:false}:{}),
     temperature: kreativ ? kreativTemp() : kind === 'extrakt' ? 0.1 : 0.3
   });
 }
@@ -91,7 +91,8 @@ Aktuell (${cur.feld}): ${cur.frage}
 Antwort: ${antwort}`;
   const eintragen = `updates: Übernimm auch konkrete Teilantworten als wörtliche Ausschnitte in die passenden Felder. Bewahre Zahlen, Orte und Namen. Fixierte Felder nicht ändern.
 ${annahme ? 'Schlage für das aktuelle Feld eine begründete Annahme vor, keine erfundenen Fakten. antwort_vage=false.' : 'antwort_vage nur dann true, wenn eine bestimmte Angabe für die nächste Entscheidung fehlt. Wenn true, frage in naechste_frage mit derselben Feld-ID gezielt nur nach dieser Lücke. Eine genannte Zuständigkeit ist bereits eine konkrete Antwort.'}`;
-  const fragen = `Stelle unter naechste_frage genau eine kurze, konkrete Frage zum wichtigsten offenen Feld. Keine SWOT-Abfrage. Leite Chancen und Risiken später selbst ab. Frage nur nach Zielen, Beobachtungen, Rahmenbedingungen oder Entscheidungen der Person. Leite Designempfehlungen und Fachwissen selbst als Impuls ab. Verlange niemals, dass die Person fremde Websites oder Marktdaten für dich analysiert. Alltagssprache, nur ein Gedanke, keine Fachwörter oder Sammelfragen. Greife ein Detail aus der letzten Antwort auf. Frage niemals pauschal nach einer konkreten Situation zu einem Feldnamen. Beispiel: Wenn die Lieferung der Inhalte bereits geklärt ist und noch die Freigabe fehlt, frage „Wer gibt die Inhalte vor der Veröffentlichung frei?“ Wähle die vorhandene Feld-ID. Bereits Geklärtes auslassen. Bei vager Antwort höchstens einmal zum selben Punkt nachhaken. Gib 2–3 unterschiedliche kurze Antwortbeispiele. Gibt es nichts mehr zu klären, lasse feld und frage leer.
+  const fragen = `${FRAGE_REGEL}
+Stelle unter naechste_frage genau eine kurze, konkrete Frage zum wichtigsten offenen Feld. Keine SWOT-Abfrage. Leite Chancen und Risiken später selbst ab. Frage nur nach Zielen, Beobachtungen, Rahmenbedingungen oder Entscheidungen der Person. Leite Designempfehlungen und Fachwissen selbst als Impuls ab. Verlange niemals, dass die Person fremde Websites oder Marktdaten für dich analysiert. Alltagssprache, nur ein Gedanke, keine Fachwörter oder Sammelfragen. Greife ein Detail aus der letzten Antwort auf. Frage niemals pauschal nach einer konkreten Situation zu einem Feldnamen. Beispiel: Wenn die Lieferung der Inhalte bereits geklärt ist und noch die Freigabe fehlt, frage „Wer gibt die Inhalte vor der Veröffentlichung frei?“ Wähle die vorhandene Feld-ID. Bereits Geklärtes auslassen. Bei vager Antwort höchstens einmal zum selben Punkt nachhaken. Gib 2–3 unterschiedliche kurze Antwortbeispiele. Gibt es nichts mehr zu klären, lasse feld und frage leer.
 Bei antwort_vage=true bleibe beim selben Feld und lasse den Impuls weg. Optional impuls mit art und text: ein präziser nächster Schritt, eine Idee oder ein Einwand, maximal zwei Sätze. Keine Floskeln. Bei fehlendem Mehrwert leer lassen.`;
   if (kurz) {
     const { updates, antwort_vage, naechste_frage, impuls } = TURN_SCHEMA.properties;
@@ -176,10 +177,10 @@ function budgetWahl(wert) {
       ph.felder.push(f);
     }
     f.skipped = false;
-    if (isOpen(f)) S.aktuell = genericQuestion(f);
+    if (isOpen(f)) S.aktuell = frageAuftrag(f);
     else ui.editing = f.id;
   } else if (S.aktuell && (!isOpen(findField(S.aktuell.feld)) || Strategie.kosten.test(S.aktuell.frage))) {
-    S.aktuell = nextFallback();
+    S.aktuell = naechsterAuftrag();
   }
   addLog('Kostenrahmen', { aus: 'Bewusst ausgeklammert', spaeter: 'Zurückgestellt', aktiv: 'Einbezogen' }[wert]);
   save();
@@ -260,6 +261,7 @@ async function fachvorschlag(q) {
     `Projektstand: ${strategieAkte(true)}
 Deine Beratungsaufgabe: ${thema}
 Du hast keinen Internetzugang. Keine Behauptungen über andere Anbieter, aktuelle Zahlen oder angebliche Recherche. Gib in empfehlung eine fachliche Empfehlung für genau dieses Projekt mit einer kurzen Begründung aus Sicht der Zielgruppe. Bei Websites nenne zwei konkrete Gestaltungsmittel oder Funktionen und erkläre, welche Aufgabe sie erleichtern. Bei anderen Themen nenne passende Alternativen. Sind aktuelle Fakten nötig, sage genau, welche Quelle zur Prüfung fehlt. Maximal drei Sätze. Keine Quellen erfinden.
+${FRAGE_REGEL}
 Stelle in entscheidung eine einzige Frage, die nur die Person beantworten kann, etwa zu ihrem Ziel, ihren Prioritäten oder ihrer gewünschten Wirkung. Frage niemals nach Informationen über Dritte. Gib in optionen zwei oder drei unterschiedliche kurze mögliche Antworten auf diese Frage, die als persönliche Entscheidungen lesbar sind.`,
     schema,
     'beratung'
@@ -339,4 +341,82 @@ Erstelle eine Kurzfassung. Eine Richtung, ein konkreter Vorschlag, eine Begründ
     empfehlung:{strategie:name,begruendung:k?.grund||'Keine Bewertung verfügbar.'},
     naechste_schritte:schritte.map(schritt=>({schritt,detail:''})),risiken:k?.risiko?[k.risiko]:[],
     offene_fragen:openFields().map(f=>f.label),leitfarbe:'#2F4BD8',schlagworte:[]};
+}
+
+const FRAGE_REGEL = `Prüfe zuerst, welche noch offene Entscheidung die Umsetzung am meisten verändert. Frage nach genau der fehlenden Angabe. Verwende in der Frage wörtlich einen konkreten Begriff aus der Projektbeschreibung oder einer bestätigten Antwort. Verknüpfe ihn mit einer Handlung oder Situation. Keine austauschbaren Fragen nach Ziel, Rahmen oder Wichtigkeit. Keine bereits beantworteten Punkte. Formuliere so, dass die Antwort eine konkrete Wahl zwischen möglichen nächsten Schritten ermöglicht.`;
+
+function frageUmformulieren() {
+  const alt = S.aktuell;
+  if (!alt || ui.busy) return;
+  if (!S.model || ui.conn === 'fehlt') return modellDialog();
+  return run('Frage neu formulieren …', async () => {
+    const neu = { ...alt, ...InterviewFragen.auftrag(findField(alt.feld), alt.frage) };
+    S.aktuell = neu;
+    await frageAbschliessen();
+    if (S.aktuell === neu && neu.formulieren) {
+      S.aktuell = alt;
+      ui.notice = neu.pause;
+    }
+  });
+}
+
+function frageNeu() {
+  const q = S.aktuell;
+  if (!q?.formulieren || ui.busy) return;
+  if (!S.model || ui.conn === 'fehlt') {
+    q.pause = 'Verbinde ein Modell, um die Frage zu formulieren.';
+    return modellDialog();
+  }
+  return run('Projektfrage formulieren …', () => frageAbschliessen());
+}
+
+// Einen fehlerhaften Entwurf isoliert korrigieren. Die abgeschlossene Interviewrunde
+// darf auch bei Abbruch der Formulierung nicht erneut ausgeführt werden.
+async function frageAbschliessen(limit = false) {
+  const q = S.aktuell;
+  const f = q && findField(q.feld);
+  if (!f || !Strategie.erlaubt(S, f)) {
+    if (q) S.aktuell = naechsterAuftrag();
+    return;
+  }
+  if (!q.formulieren && !limit && InterviewFragen.fachfrage(f, q.frage) && !InterviewFragen.analysefrage(q.frage)) {
+    await fachfrageAbfangen();
+    if (q.individuell && InterviewFragen.bezogen(S, q)) return;
+    Object.assign(q, InterviewFragen.auftrag(f, q.fachthema));
+    q.pause = 'Aus dem Vergleich ergab sich noch keine konkrete Frage für dein Projekt.';
+    return;
+  }
+  if (!q.formulieren && InterviewFragen.bezogen(S, q) && !InterviewFragen.fachfrage(f, q.frage)) return;
+  if (!q.formulieren) Object.assign(q, InterviewFragen.auftrag(f, q.frage));
+  q.pause = limit ? 'Die KI hat ihr Ausgabelimit erreicht. Deine Angaben bleiben erhalten.' :
+    'Die KI konnte noch keine konkrete Frage zu diesem Punkt formulieren. Deine Angaben bleiben erhalten.';
+  save();
+  if (limit) return;
+  const schema = {
+    type:'object',
+    properties:{bezug:S_STR, frage:S_STR, vorschlaege:{type:'array', maxItems:3, items:S_STR}},
+    required:['bezug','frage','vorschlaege']
+  };
+  const zuletzt = S.verlauf.slice(-2).map(v => [Strategie.clip(v.frage,140), Strategie.clip(v.antwort,200)]);
+  try {
+    const neu = await strategieFrage(`Projektstand: ${strategieAkte(true)}
+Letztes Gespräch: ${JSON.stringify(zuletzt)}
+Offener Punkt: ${JSON.stringify([f.label, Strategie.clip(f.beschreibung,150)])}
+${q.teil ? 'Ergänze nur die fehlende Information zu dieser Teilantwort: '+Strategie.clip(q.teil,200) : ''}
+${q.entwurf ? 'Verworfener Entwurf (zu allgemein, fachfremd oder wiederholt): '+JSON.stringify(q.entwurf) : ''}
+${FRAGE_REGEL}
+Liefere nur eine kurze Frage zum offenen Punkt. Unter bezug genau einen markanten Begriff wörtlich aus der Beschreibung oder einer Nutzerantwort wählen und in frage verwenden. Keine Annahmen als Fakten. Frage nur nach Wissen der Person. Zwei kurze optionale Antwortbeispiele unter vorschlaege, sonst [].`, schema, 'interviewfrage');
+    if (q !== S.aktuell || neu.frage.trim().toLowerCase() === q.entwurf?.trim().toLowerCase() ||
+        !neu.bezug.trim() || !InterviewFragen.bezogen(S, neu, neu.bezug.trim()) ||
+        InterviewFragen.fachfrage(f, neu.frage)) return;
+    q.frage = neu.frage.trim();
+    q.vorschlaege = neu.vorschlaege.filter(t => t.trim() && (!Strategie.ohneBudget(S) || !Strategie.kosten.test(t)));
+    delete q.formulieren;
+    delete q.pause;
+    delete q.entwurf;
+    delete q.erklaerung;
+    q.hilfe = false;
+  } catch (e) {
+    q.pause = e.message;
+  }
 }

@@ -211,17 +211,35 @@ globalThis.InterviewFragen = (() => {
     const regel = regeln.find(([m]) => m.test(feld));
     return regel && regel.slice(1);
   }
-  function ersatz(s, f, antwort = '') {
-    const b = bereich(s, f, antwort);
-    const beschreibung = (f.beschreibung || '').trim();
-    const erste = beschreibung
-      .split(/\s*(?:,|\bund\b)\s*(?=(?:wer|wem|wen|was|wann|wo|wie|warum|welche\w*|woran)\b)/i)[0]
-      .split('?')[0];
-    const einzeln = erste && /^(wer|wem|wen|was|wann|wo|wie|warum|welche\w*|woran)\b/i.test(erste) ? erste + '?' : '';
-    const alternativen = antwort ? [b?.[0], beschreibung] : [beschreibung, b?.[0], einzeln];
-    const frage = alternativen.find((frage) => passt(s, { frage }));
-    if (!frage && antwort) return null;
-    return { feld: f.id, frage: frage || `Welche bestehende Vorgabe müssen wir beim Thema „${f.label}“ berücksichtigen?`, vorschlaege: [] };
+  // Nur Aussagen der Person können den Bezug belegen. Feldnamen und KI-Vorschläge
+  // würden sonst ihre eigene Frage legitimieren.
+  function bezuege(s) {
+    return [
+      s.beschreibung,
+      ...s.phasen.flatMap(p => p.felder)
+        .filter(f => f.status === 'bestaetigt' && Strategie.erlaubt(s, f)).map(f => f.wert),
+      ...s.notizen.filter(n => n.art === 'Entscheidung').map(n => n.text),
+      ...s.verlauf.slice(-3).map(v => v.antwort)
+    ].filter(Boolean);
+  }
+  const allgemein = new Set(('welche welcher welchen welches welchem wann warum wieviel woran womit wodurch wofür damit durch ' +
+    'dies diese dieser diesem dieses diesen einen einem eine einer dein deine deiner deinen deinem euer eure eurer euren ' +
+    'soll sollen sollte sollten muss müssen kann können wäre wird werden willst wollt möchtest möchtet ' +
+    'hast habt gibt braucht brauchen wichtig heute schon noch zuerst genau konkret beim nach oder auch sich mehr ' +
+    'projekt projekts vorhaben ziel ziele rahmen thema ende frage steht feststehen').split(' '));
+  function begriffe(t) {
+    return (t.toLowerCase().match(/[\p{L}\d-]+/gu) || [])
+      .filter(w => !allgemein.has(w) && (w.length >= 4 || /^(app|cms|ki|it|ux|\d+)$/.test(w)));
+  }
+  function bezogen(s, q, quelle = '') {
+    if (!passt(s, q) || /beim thema „|was soll sich durch das projekt|welche feste vorgabe müssen wir/i.test(q.frage)) return false;
+    const daten = bezuege(s);
+    if (quelle && !daten.some(t => t.toLowerCase().includes(quelle.toLowerCase()))) return false;
+    const woerter = new Set(begriffe(quelle || daten.join(' ')));
+    return begriffe(q.frage).some(w => woerter.has(w));
+  }
+  function auftrag(f, entwurf = '') {
+    return { feld: f.id, frage: '', vorschlaege: [], formulieren: true, entwurf: Strategie.clip(entwurf, 180) };
   }
   function nachfrage(s, f, cur, antwort, q) {
     if (!f || cur.nachfrage || f.gesperrt || !Strategie.erlaubt(s, f)) return null;
@@ -232,10 +250,7 @@ globalThis.InterviewFragen = (() => {
       ((lieferung.test(antwort) && lieferung.test(q?.frage)) || (freigabe.test(antwort) && freigabe.test(q?.frage)));
     if (!wiederholt && q?.feld === f.id && passt(s, q))
       return { feld: f.id, frage: q.frage, vorschlaege: q.vorschlaege || [] };
-    const alt = ersatz(s, f, antwort);
-    // Keine unveränderte Feldbeschreibung wiederholen, wenn das Modell schon weiter ist.
-    if (!alt || alt.frage === cur.frage || (alt.frage === f.beschreibung && !rolle)) return null;
-    return alt;
+    return auftrag(f, q?.feld === f.id ? q.frage : '');
   }
   function auswahl(q, antwort) {
     const n = /^(?:beide|alle zwei)[.!]?$/i.test(antwort) ? 2 :
@@ -254,17 +269,18 @@ globalThis.InterviewFragen = (() => {
   function reparieren(s) {
     bitteBereinigen(s);
     const q = s.aktuell;
-    if (!q || !floskel.test(q.frage)) return;
+    if (!q || q.formulieren || (!floskel.test(q.frage) && !/beim thema „|welche feste vorgabe müssen wir/i.test(q.frage))) return;
     const f = s.phasen.flatMap((p) => p.felder).find((x) => x.id === q.feld);
     if (!q.nachfrage && f) {
       delete q.erklaerung;
-      Object.assign(q, ersatz(s, f));
+      Object.assign(q, auftrag(f, q.frage));
       return;
     }
     const v = s.verlauf.at(-1);
     if (!f || !v || v.feld !== q.feld || !Strategie.erlaubt(s, f)) return;
-    const neu = ersatz(s, f, v.antwort);
-    Object.assign(q, neu || ersatz(s, f));
+    // Nur bereits gespeicherte, eindeutig geklärte Inhaltslieferung lokal migrieren.
+    const freigabeOffen = rollen.test(thema(f)) && inhalte.test(v.antwort) && lieferung.test(v.antwort) && !freigabe.test(v.antwort);
+    Object.assign(q, freigabeOffen ? {frage:bereich(s, f, v.antwort)[0], vorschlaege:[]} : auftrag(f, q.frage));
     teilMerken(f, q, v.antwort);
     if (hilfe.test(s.entwuerfe?.[q.feld]?.trim() || '')) {
       delete s.entwuerfe[q.feld];
@@ -291,7 +307,8 @@ globalThis.InterviewFragen = (() => {
     vorbereiten,
     klar,
     passt,
-    ersatz,
+    auftrag,
+    bezogen,
     nachfrage,
     auswahl,
     teilMerken,

@@ -139,9 +139,10 @@ html{scroll-padding-top:var(--kopfrand,82px)}
   .gespraech .begleitung{margin-bottom:10px}
   .dialogzeile{max-height:120px;overflow:auto}
 }
-.frageHilfe{display:block;margin:-10px 0 16px;font-size:.9rem}
-.frageHilfe+.impuls{background:var(--surface-2)}
-.frageHilfe+.impuls div{margin-top:6px}
+.frageAktionen{display:flex;flex-wrap:wrap;gap:8px 20px;margin:-10px 0 16px}
+.frageAktionen .linkbtn{font-size:.9rem}
+.frageAktionen+.impuls{background:var(--surface-2)}
+.frageAktionen+.impuls div{margin-top:6px}
 .fachrat{background:var(--surface-2);border-left:3px solid var(--accent);border-radius:10px;padding:14px 16px;margin-bottom:20px;line-height:1.55}
 .fachrat p{margin:4px 0 8px}
 .fachrat .muted{font-size:.82rem}
