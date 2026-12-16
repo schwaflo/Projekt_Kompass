@@ -228,3 +228,26 @@ test('Interview: alte Recherchebitte aus der Projektakte nehmen und echte Antwor
   assert(s.aktuell.tipp.includes('Akzentfarbe') && s.aktuell.frage.includes('Eindruck'));
   assert(!fragen.vorbereiten(s));
 });
+
+test('Interview: alte Rahmen-Frage beim Laden durch konkrete Vorgabe ersetzen', () => {
+  const f = { id: 'rahmen', label: 'Rahmen', beschreibung: 'Vorgaben und Einschränkungen' };
+  const s = neu([f]);
+  s.aktuell = { feld: f.id, frage: 'Was soll bei „Rahmen“ am Ende feststehen?', erklaerung: {text:'alt'} };
+  assert(!fragen.passt(s, s.aktuell));
+  fragen.reparieren(s);
+  gleich(s.aktuell.frage, 'Welche feste Vorgabe müssen wir bei der Umsetzung beachten?');
+  assert(!s.aktuell.erklaerung && fragen.erklaerung(s, f, s.aktuell).text.includes('Termin'));
+});
+test('Interview: Rückfrage zur Werbung direkt erklären', () => {
+  const q = { frage: 'Wie wird die neue Website beworben?' };
+  assert(fragen.hilfe.test('Meinst du durch mich beworben?'));
+  assert(!fragen.hilfe.test('Meinst du durch mich beworben? Das übernimmt die Verwaltung.'));
+  assert(fragen.erklaerung(neu(), {}, q).text.includes('jemand anderes'));
+});
+test('Interview: Sammelantworten nur bei passender Anzahl auflösen', () => {
+  const q = { vorschlaege: ['Gäste', 'Angehörige', 'Verwaltung'] };
+  gleich(fragen.auswahl(q, 'Alle drei'), 'Gäste, Angehörige, Verwaltung');
+  gleich(fragen.auswahl(q, 'Beide'), 'Beide');
+  gleich(fragen.auswahl(q, 'Alle drei außer Gäste'), 'Alle drei außer Gäste');
+  gleich(fragen.auswahl({}, 'Alle drei'), 'Alle drei');
+});

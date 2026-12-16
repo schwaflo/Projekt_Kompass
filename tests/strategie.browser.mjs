@@ -315,6 +315,21 @@ try {
     await page.selectOption('#model', vorher);
     await click('#modellOK');
     assert.equal(await page.evaluate(() => S.model), vorher);
+    await page.evaluate(() => {
+      S = freshState(S);
+      S.screen = 'interview';
+      S.phasen = [{ id: 'planung', titel: 'Planung', felder: [
+        { id: 'marketing', label: 'Marketing', status: 'leer', wert: '' }
+      ] }];
+      S.aktuell = { feld: 'marketing', frage: 'Wie wird die neue Website beworben?', vorschlaege: [] };
+      render();
+    });
+    const vorHilfe = logs.length;
+    await page.fill('#answer', 'Meinst du durch mich beworben?');
+    await click('[data-act=send]');
+    await page.waitForSelector('.frageHilfe[aria-expanded=true]');
+    assert.equal(logs.length, vorHilfe);
+    assert.deepEqual(await page.evaluate(() => [S.verlauf.length, S.aktuell.feld, activeFields()[0].wert]), [0, 'marketing', '']);
     // Reproduziert das gespeicherte Interview aus dem gemeldeten Fall.
     await page.evaluate(() => {
       S = freshState(S);

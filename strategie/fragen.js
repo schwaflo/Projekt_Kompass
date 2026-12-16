@@ -1,7 +1,7 @@
 /* Regeln für verständliche Fragen, auch wenn ein Modell keine passende Nachfrage liefert. */
 globalThis.InterviewFragen = (() => {
   const hilfe =
-    /^(?:(?:nein|ähm|sorry|hä)[\s,.:!-]+)?(?:was (?:genau )?meinst du(?: (?:genau|damit|damit genau|mit der frage))?|was (?:heißt|bedeutet) das(?: genau)?|(?:ich )?verstehe? (?:ich )?(?:das |die frage )?nicht|ich verstehe (?:die frage|das) nicht|(?:kannst du )?(?:das |die frage )?(?:bitte )?(?:einfacher (?:sagen|formulieren)|anders formulieren|erklären)|wie ist das gemeint|frage unklar|hä)[\s?!.]*$/i;
+    /^(?:(?:nein|ähm|sorry|hä)[\s,.:!-]+)?(?:(?:(?:was |wie )?(?:genau )?meinst du|beziehst du dich auf|geht es (?:dir )?um) [^?]+\?|was (?:genau )?meinst du(?: (?:genau|damit|damit genau|mit der frage))?|was (?:heißt|bedeutet) das(?: genau)?|(?:ich )?verstehe? (?:ich )?(?:das |die frage )?nicht|ich verstehe (?:die frage|das) nicht|(?:kannst du )?(?:das |die frage )?(?:bitte )?(?:einfacher (?:sagen|formulieren)|anders formulieren|erklären)|wie ist das gemeint|frage unklar|hä)[\s?!.]*$/i;
   // Bitten um Unterstützung sind keine Angaben über das Projekt.
   const nachsehen =
     /^(?:(?:ich )?(?:weiß ich nicht|weiß es nicht|keine ahnung|nein|ja|bitte)[,.\s]+)?(?:(?:kannst|könntest|würdest) du (?:das |da |dazu |für mich |mir |bitte |selbst |mal |kurz |im internet |online )*(?:nachschauen|nachsehen|nachgucken|recherchieren|rausfinden|herausfinden|prüfen|suchen|was vorschlagen|einen vorschlag machen)|(?:schau|sieh|guck) (?:das |bitte |mal |selbst |online )*nach|recherchier(?:e)?(?: das)?(?: bitte)?|was (?:würdest du (?:empfehlen|vorschlagen)|empfiehlst du|schlägst du vor))[\s?!.]*$/i;
@@ -98,7 +98,7 @@ globalThis.InterviewFragen = (() => {
   }
 
   const floskel =
-    /(?:eine konkrete situation beschreiben|was ist bei .+ für dein vorhaben entscheidend|was weißt du schon zu|kannst du (?:das|dies) (?:konkretisieren|genauer|näher)|kannst du (?:mir )?mehr (?:dazu|darüber) (?:sagen|erzählen)|was meinst du damit|was genau meinst du|was ist dir dabei wichtig)/i;
+    /(?:was soll bei .+ am ende feststehen|eine konkrete situation beschreiben|was ist bei .+ für dein vorhaben entscheidend|was weißt du schon zu|kannst du (?:das|dies) (?:konkretisieren|genauer|näher)|kannst du (?:mir )?mehr (?:dazu|darüber) (?:sagen|erzählen)|was meinst du damit|was genau meinst du|was ist dir dabei wichtig)/i;
   const rollen = /stakeholder|beteiligte|zuständigkeit|verantwortliche|entscheidungsträger|freigabe/i;
   const freigabe =
     /entscheidet|entscheidungsrecht|genehmigt|gibt .{0,80}frei\b|gibt .{0,40}freigabe|freigabe (?:macht|erteilt|durch|liegt|übernimmt)|letzte wort/i;
@@ -148,6 +148,12 @@ globalThis.InterviewFragen = (() => {
     }
     const regeln = [
       [
+        /werbung|bewerbung der website|bekanntmachung|vermarktung|marketing|öffentlichkeitsarbeit/i,
+        'Wie sollen die ersten Menschen von eurem Angebot erfahren?',
+        'Gemeint ist der Weg, über den Menschen davon erfahren. Wer die Werbung übernimmt, kann noch offenbleiben.',
+        'Wir weisen im nächsten Newsletter darauf hin.'
+      ],
+      [
         /zielgruppe|adressat|publikum|nutzende/i,
         'Wem soll das Projekt zuerst helfen?',
         'Nenne eine Gruppe, für die sich etwas verbessern soll.',
@@ -194,6 +200,12 @@ globalThis.InterviewFragen = (() => {
         'Was soll sich durch das Projekt konkret verändern?',
         'Beschreibe den Unterschied zwischen heute und dem gewünschten Ergebnis.',
         'Menschen finden die gesuchte Information ohne Hilfe.'
+      ],
+      [
+        /rahmen|vorgaben|einschränkungen|bedingungen/i,
+        'Welche feste Vorgabe müssen wir bei der Umsetzung beachten?',
+        'Gemeint ist etwas, das ihr nicht frei entscheiden könnt, etwa ein vorgegebenes System oder ein fester Termin.',
+        'Wir müssen das vorhandene System weiterverwenden.'
       ]
     ];
     const regel = regeln.find(([m]) => m.test(feld));
@@ -209,7 +221,7 @@ globalThis.InterviewFragen = (() => {
     const alternativen = antwort ? [b?.[0], beschreibung] : [beschreibung, b?.[0], einzeln];
     const frage = alternativen.find((frage) => passt(s, { frage }));
     if (!frage && antwort) return null;
-    return { feld: f.id, frage: frage || `Was soll bei „${f.label}“ am Ende feststehen?`, vorschlaege: [] };
+    return { feld: f.id, frage: frage || `Welche bestehende Vorgabe müssen wir beim Thema „${f.label}“ berücksichtigen?`, vorschlaege: [] };
   }
   function nachfrage(s, f, cur, antwort, q) {
     if (!f || cur.nachfrage || f.gesperrt || !Strategie.erlaubt(s, f)) return null;
@@ -225,6 +237,13 @@ globalThis.InterviewFragen = (() => {
     if (!alt || alt.frage === cur.frage || (alt.frage === f.beschreibung && !rolle)) return null;
     return alt;
   }
+  function auswahl(q, antwort) {
+    const n = /^(?:beide|alle zwei)[.!]?$/i.test(antwort) ? 2 :
+      /^alle (?:drei|3)[.!]?$/i.test(antwort) ? 3 : 0;
+    const optionen = q.vorschlaege;
+    if (!n || optionen?.length !== n || !optionen.every(t => typeof t === 'string' && t.trim())) return antwort;
+    return optionen.join(', ');
+  }
   function teilMerken(f, cur, antwort) {
     if (!f.gesperrt && !f.wert && istaussage(antwort)) {
       f.wert = antwort.trim();
@@ -238,6 +257,7 @@ globalThis.InterviewFragen = (() => {
     if (!q || !floskel.test(q.frage)) return;
     const f = s.phasen.flatMap((p) => p.felder).find((x) => x.id === q.feld);
     if (!q.nachfrage && f) {
+      delete q.erklaerung;
       Object.assign(q, ersatz(s, f));
       return;
     }
@@ -252,6 +272,11 @@ globalThis.InterviewFragen = (() => {
     }
   }
   function erklaerung(s, f, q) {
+    if (/^wie (?:soll|wird) .+ beworben(?: werden)?\?$/i.test(q.frage))
+      return {
+        text: 'Es geht darum, wie Menschen davon erfahren. Das kann auch jemand anderes übernehmen. Ein geplanter Kanal genügt.',
+        beispiel: 'Die Verwaltung informiert über ihren Newsletter.'
+      };
     if (q.beobachtung) return {text:'Eine eigene Beobachtung reicht. Die strategische Einordnung übernehme ich. Wenn du dazu keine Rückmeldung hast, kannst du die Frage auslassen.',beispiel:''};
     const b = bereich(s, f, q.teil);
     if (b && (b[0] === q.frage || (rollen.test(thema(f)) && /freig|frei\b|entscheid|letzte wort/i.test(q.frage))))
@@ -268,6 +293,7 @@ globalThis.InterviewFragen = (() => {
     passt,
     ersatz,
     nachfrage,
+    auswahl,
     teilMerken,
     reparieren,
     erklaerung

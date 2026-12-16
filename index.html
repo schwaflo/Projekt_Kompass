@@ -1828,15 +1828,21 @@ function submitAnswer(answerText, annahme = false) {
   if (!S.model || ui.conn==='fehlt') return modellDialog();
   const cur = S.aktuell;
   ui.notice = null;
+  const angabe = annahme ? antwort : InterviewFragen.auswahl(cur, antwort);
   run('Kompass sortiert deine Antwort ein …', async () => {
-    const res = await interviewRunde(cur, antwort, annahme).catch(e=>{
+    const res = await interviewRunde(cur, angabe, annahme).catch(e=>{
       if(!e.limit || annahme) throw e;
       ui.notice='Die KI kam nicht zum Abschluss. Deine Antwort wurde wörtlich übernommen.';
       return {updates:[],ablauf_aenderungen:[],antwort_vage:false};
     });
     S.verlauf.push({feld:cur.feld, frage:cur.frage, antwort, zeit:Date.now()});
     delete S.entwuerfe?.[cur.feld];
-    applyTurn(res,cur,antwort,annahme);
+    if (angabe !== antwort) {
+      // Die eindeutige Auswahl bleibt vollständig, auch wenn die KI nur eine Option übernimmt.
+      res.updates = (res.updates || []).filter(u => u.feld !== cur.feld);
+      res.antwort_vage = false;
+    }
+    applyTurn(res,cur,angabe,annahme);
     await fachfrageAbfangen();
   });
 }
